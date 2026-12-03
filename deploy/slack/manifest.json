@@ -1,0 +1,25 @@
+{
+  "display_information": {
+    "name": "String Artifacts",
+    "description": "Previews of artifact links, and notifications of shares, comments, reviews and shares about to expire.",
+    "background_color": "#0647d4"
+  },
+  "features": {
+    "bot_user": { "display_name": "String Artifacts", "always_online": false },
+    "unfurl_domains": ["artifacts.example.com"]
+  },
+  "oauth_config": {
+    "scopes": {
+      "bot": ["links:read", "links:write", "chat:write", "users:read", "users:read.email", "channels:read", "groups:read", "im:read", "mpim:read"]
+    }
+  },
+  "settings": {
+    "event_subscriptions": {
+      "request_url": "https://artifacts.example.com/integrations/slack/events",
+      "bot_events": ["link_shared"]
+    },
+    "org_deploy_enabled": false,
+    "socket_mode_enabled": false,
+    "token_rotation_enabled": false
+  }
+}

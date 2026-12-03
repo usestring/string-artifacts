@@ -1,0 +1,123 @@
+{{- if and (gt (int .Values.replicas) 1) (include "string-artifacts.onVolume" .) }}
+{{- fail "replicas above 1 need Postgres and an S3 bucket: SQLite and a directory live on one pod's volume" }}
+{{- end }}
+apiVersion: apps/v1
+kind: Deployment
+metadata:
+  name: {{ include "string-artifacts.fullname" . }}
+  labels:
+    {{- include "string-artifacts.labels" . | nindent 4 }}
+spec:
+  replicas: {{ .Values.replicas }}
+  {{- if include "string-artifacts.onVolume" . }}
+  # One pod at a time owns the /data volume.
+  strategy:
+    type: Recreate
+  {{- end }}
+  selector:
+    matchLabels:
+      {{- include "string-artifacts.selector" . | nindent 6 }}
+  template:
+    metadata:
+      labels:
+        {{- include "string-artifacts.selector" . | nindent 8 }}
+      annotations:
+        checksum/config: {{ include "string-artifacts.toml" . | sha256sum }}
+        checksum/secret: {{ include (print $.Template.BasePath "/secret.yaml") . | sha256sum }}
+    spec:
+      securityContext:
+        runAsNonRoot: true
+        runAsUser: 1000
+        runAsGroup: 1000
+        fsGroup: 1000
+      {{- if .Values.migrateOnStart }}
+      initContainers:
+        - name: migrate
+          image: {{ include "string-artifacts.image" . }}
+          imagePullPolicy: {{ .Values.image.pullPolicy }}
+          args: ["src/cli.ts", "migrate"]
+          {{- include "string-artifacts.environment" . | nindent 10 }}
+          securityContext:
+            allowPrivilegeEscalation: false
+            readOnlyRootFilesystem: true
+            capabilities:
+              drop: ["ALL"]
+          volumeMounts:
+            - { name: config, mountPath: /etc/string-artifacts, readOnly: true }
+            - { name: data, mountPath: /data }
+            - { name: tmp, mountPath: /tmp }
+      {{- end }}
+      containers:
+        - name: artifacts
+          image: {{ include "string-artifacts.image" . }}
+          imagePullPolicy: {{ .Values.image.pullPolicy }}
+          args: ["src/server.ts"]
+          ports:
+            - name: http
+              containerPort: 8787
+          {{- include "string-artifacts.environment" . | nindent 10 }}
+          readinessProbe:
+            httpGet: { path: /ready, port: http }
+            periodSeconds: 5
+          livenessProbe:
+            httpGet: { path: /health, port: http }
+            periodSeconds: 20
+          lifecycle:
+            # WHY: a Service stops sending a terminating pod requests only a moment after the pod is told to stop.
+            preStop:
+              exec:
+                command: ["sleep", "5"]
+          securityContext:
+            allowPrivilegeEscalation: false
+            readOnlyRootFilesystem: true
+            capabilities:
+              drop: ["ALL"]
+          resources:
+            {{- toYaml .Values.resources | nindent 12 }}
+          volumeMounts:
+            - { name: config, mountPath: /etc/string-artifacts, readOnly: true }
+            - { name: data, mountPath: /data }
+            - { name: tmp, mountPath: /tmp }
+      terminationGracePeriodSeconds: 30
+      volumes:
+        - name: config
+          configMap:
+            name: {{ include "string-artifacts.fullname" . }}
+        - name: tmp
+          emptyDir: {}
+        - name: data
+          {{- if .Values.persistence.enabled }}
+          persistentVolumeClaim:
+            claimName: {{ include "string-artifacts.fullname" . }}
+          {{- else }}
+          emptyDir: {}
+          {{- end }}
+      {{- with .Values.nodeSelector }}
+      nodeSelector:
+        {{- toYaml . | nindent 8 }}
+      {{- end }}
+      {{- with .Values.tolerations }}
+      tolerations:
+        {{- toYaml . | nindent 8 }}
+      {{- end }}
+      {{- with .Values.affinity }}
+      affinity:
+        {{- toYaml . | nindent 8 }}
+      {{- end }}
+{{- if .Values.persistence.enabled }}
+---
+apiVersion: v1
+kind: PersistentVolumeClaim
+metadata:
+  name: {{ include "string-artifacts.fullname" . }}
+  labels:
+    {{- include "string-artifacts.labels" . | nindent 4 }}
+spec:
+  accessModes: ["ReadWriteOnce"]
+  {{- with .Values.persistence.storageClass }}
+  storageClassName: {{ . }}
+  {{- end }}
+  resources:
+    requests:
+      storage: {{ .Values.persistence.size }}
+{{- end }}

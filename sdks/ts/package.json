@@ -1,0 +1,38 @@
+{
+  "name": "@usestring/string-artifacts-sdk",
+  "version": "1.0.0",
+  "description": "Typed client for String Artifacts: publish, read, version and share the pages agents make.",
+  "license": "Apache-2.0",
+  "repository": {
+    "type": "git",
+    "url": "git+https://github.com/usestring/string-artifacts.git",
+    "directory": "sdks/ts"
+  },
+  "type": "module",
+  "exports": {
+    ".": {
+      "types": "./dist/index.d.ts",
+      "import": "./dist/index.js"
+    },
+    "./node": {
+      "types": "./dist/node.d.ts",
+      "import": "./dist/node.js"
+    }
+  },
+  "files": ["dist", "README.md", "LICENSE"],
+  "sideEffects": false,
+  "scripts": {
+    "build": "bunx --no-install -p @typescript/native tsc -p tsconfig.build.json",
+    "test": "bun test test/",
+    "typecheck": "bunx --no-install tsrs -p tsconfig.json --noEmit"
+  },
+  "devDependencies": {
+    "@types/bun": "1.3.14",
+    "@typescript/native": "npm:typescript@7.0.2",
+    "tsrs": "0.18.0-ts7.1.0-dev.20260929",
+    "typescript": "5.9.3"
+  },
+  "engines": {
+    "node": ">=20.3"
+  }
+}

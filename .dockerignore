@@ -1,0 +1,11 @@
+node_modules
+dist
+.wrangler
+wrangler.dev.json
+deploy
+!deploy/docker/defaults.toml
+docs
+scripts
+bunfig.toml
+src/testing
+**/*.test.ts

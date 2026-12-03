@@ -1,0 +1,12 @@
+String Artifacts serves {{ .Values.appOrigin }} (the app) and {{ .Values.contentOrigin }} (artifact pages).
+{{- if not .Values.ingress.enabled }}
+No Ingress: route both hosts to the {{ include "string-artifacts.fullname" . }} Service yourself.
+{{- end }}
+{{- if and (not .Values.persistence.enabled) (include "string-artifacts.onVolume" .) }}
+
+WARNING: records or files are on /data without persistence.enabled, so they go when the pod does.
+{{- end }}
+
+Make a first API key, which this prints once:
+
+  kubectl -n {{ .Release.Namespace }} exec deploy/{{ include "string-artifacts.fullname" . }} -c artifacts -- bun src/cli.ts mint-key --email you@example.com --scope write

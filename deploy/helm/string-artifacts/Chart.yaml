@@ -1,0 +1,8 @@
+apiVersion: v2
+name: string-artifacts
+description: String Artifacts, the artifact service for agents, on Kubernetes. docs/deploy/kubernetes.md explains each value.
+type: application
+version: 0.1.0
+# The image tag the chart runs while image.tag is empty, so it must name a published release: each release pull
+# request moves it to that release's version.
+appVersion: "1.0.0" # x-release-please-version

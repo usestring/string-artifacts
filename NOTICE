@@ -1,0 +1,20 @@
+String Artifacts
+Copyright 2026 Durable Alpha
+
+Licensed under the Apache License, Version 2.0 (LICENSE).
+
+--------------------------------------------------------------------------------
+
+This distribution includes the following third-party fonts in public/fonts/:
+
+- Instrument Serif (InstrumentSerif-Regular.ttf)
+  Copyright 2022 The Instrument Serif Project Authors
+  Licensed under the SIL Open Font License, Version 1.1
+  (LICENSES/OFL-1.1-Instrument-Serif.txt).
+
+- Aileron (Aileron-Regular.otf, Aileron-SemiBold.otf)
+  By Sora Sagano (Dot Colon, https://dotcolon.net/fonts/aileron/), released
+  under CC0 1.0 Universal; the font files state "No Rights Reserved".
+
+The String name and logo (public/brand/) identify Durable Alpha's products.
+Section 6 of the Apache License grants no permission to use them.

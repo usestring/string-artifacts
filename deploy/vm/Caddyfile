@@ -1,0 +1,5 @@
+# Caddy in front of String Artifacts: TLS for both hosts, each passed on with its own Host header and the
+# client's address in X-Forwarded-For.
+artifacts.example.com, artifacts-content.example.com {
+	reverse_proxy 127.0.0.1:8787
+}

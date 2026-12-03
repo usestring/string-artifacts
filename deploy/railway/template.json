@@ -1,0 +1,275 @@
+{
+  "services": {
+    "string-artifacts": {
+      "name": "String Artifacts",
+      "icon": "https://raw.githubusercontent.com/usestring/string-artifacts/main/public/brand/string-mark.svg",
+      "source": {
+        "image": "ghcr.io/usestring/string-artifacts:latest"
+      },
+      "deploy": {
+        "healthcheckPath": "/ready",
+        "restartPolicyType": "ON_FAILURE",
+        "restartPolicyMaxRetries": 10
+      },
+      "networking": {
+        "serviceDomains": {
+          "<hasDomain>:8787": {
+            "port": 8787
+          }
+        }
+      },
+      "variables": {
+        "APP_ORIGIN": {
+          "isOptional": false,
+          "description": "The gallery, sign-in, the API and MCP. Register <this>/auth/callback with your sign-in provider.",
+          "defaultValue": "https://${{RAILWAY_PUBLIC_DOMAIN}}"
+        },
+        "CONTENT_ORIGIN": {
+          "isOptional": false,
+          "description": "Where artifact pages are served: String Artifacts Content's address.",
+          "defaultValue": "https://${{\"String Artifacts Content\".RAILWAY_PUBLIC_DOMAIN}}"
+        },
+        "STORE_URL": {
+          "isOptional": false,
+          "description": "Where records live: the Postgres service.",
+          "defaultValue": "${{Postgres.DATABASE_URL}}"
+        },
+        "BLOBS_URL": {
+          "isOptional": false,
+          "description": "Where files live: the Files bucket. Another S3-compatible bucket works too.",
+          "defaultValue": "s3://${{Files.BUCKET}}?endpoint=${{Files.ENDPOINT}}&region=${{Files.REGION}}&path_style=false"
+        },
+        "S3_ACCESS_KEY_ID": {
+          "isOptional": false,
+          "description": "The bucket's access key.",
+          "defaultValue": "${{Files.ACCESS_KEY_ID}}"
+        },
+        "S3_SECRET_ACCESS_KEY": {
+          "isOptional": false,
+          "description": "The bucket's secret key.",
+          "defaultValue": "${{Files.SECRET_ACCESS_KEY}}"
+        },
+        "SIGNING_KEY": {
+          "isOptional": false,
+          "description": "Signs view links and sign-in. Changing it signs everyone out.",
+          "defaultValue": "${{secret(64, \"abcdef0123456789\")}}"
+        },
+        "AUTH_PROVIDER": {
+          "isOptional": false,
+          "description": "github, oidc or clerk.",
+          "defaultValue": "github"
+        },
+        "AUTH_ISSUER": {
+          "isOptional": false,
+          "description": "Leave empty for github. For oidc and clerk, the provider's issuer URL.",
+          "defaultValue": ""
+        },
+        "AUTH_CLIENT_ID": {
+          "isOptional": false,
+          "description": "Your OAuth app's client ID."
+        },
+        "AUTH_CLIENT_SECRET": {
+          "isOptional": false,
+          "description": "Your OAuth app's client secret."
+        },
+        "AUTH_BOOTSTRAP_ADMINS": {
+          "isOptional": false,
+          "description": "Your email address. You sign in as the first admin."
+        },
+        "TRUST_PROXY": {
+          "isOptional": false,
+          "description": "Take each client's address from Railway's proxy, for the rate limits.",
+          "defaultValue": "true"
+        },
+        "PORT": {
+          "isOptional": false,
+          "description": "The port the server listens on.",
+          "defaultValue": "8787"
+        },
+        "RAILWAY_DEPLOYMENT_DRAINING_SECONDS": {
+          "isOptional": false,
+          "description": "Time for requests in flight to finish on a redeploy.",
+          "defaultValue": "30"
+        }
+      }
+    },
+    "string-artifacts-content": {
+      "name": "String Artifacts Content",
+      "icon": "https://raw.githubusercontent.com/usestring/string-artifacts/main/public/brand/string-mark.svg",
+      "source": {
+        "image": "ghcr.io/usestring/string-artifacts:latest"
+      },
+      "deploy": {
+        "healthcheckPath": "/ready",
+        "restartPolicyType": "ON_FAILURE",
+        "restartPolicyMaxRetries": 10
+      },
+      "networking": {
+        "serviceDomains": {
+          "<hasDomain>:8787": {
+            "port": 8787
+          }
+        }
+      },
+      "variables": {
+        "APP_ORIGIN": {
+          "isOptional": false,
+          "description": "The same as String Artifacts'.",
+          "defaultValue": "${{\"String Artifacts\".APP_ORIGIN}}"
+        },
+        "CONTENT_ORIGIN": {
+          "isOptional": false,
+          "description": "The same as String Artifacts'.",
+          "defaultValue": "${{\"String Artifacts\".CONTENT_ORIGIN}}"
+        },
+        "STORE_URL": {
+          "isOptional": false,
+          "description": "The same as String Artifacts'.",
+          "defaultValue": "${{\"String Artifacts\".STORE_URL}}"
+        },
+        "BLOBS_URL": {
+          "isOptional": false,
+          "description": "The same as String Artifacts'.",
+          "defaultValue": "${{\"String Artifacts\".BLOBS_URL}}"
+        },
+        "S3_ACCESS_KEY_ID": {
+          "isOptional": false,
+          "description": "The same as String Artifacts'.",
+          "defaultValue": "${{\"String Artifacts\".S3_ACCESS_KEY_ID}}"
+        },
+        "S3_SECRET_ACCESS_KEY": {
+          "isOptional": false,
+          "description": "The same as String Artifacts'.",
+          "defaultValue": "${{\"String Artifacts\".S3_SECRET_ACCESS_KEY}}"
+        },
+        "SIGNING_KEY": {
+          "isOptional": false,
+          "description": "The same as String Artifacts'.",
+          "defaultValue": "${{\"String Artifacts\".SIGNING_KEY}}"
+        },
+        "AUTH_PROVIDER": {
+          "isOptional": false,
+          "description": "The same as String Artifacts'.",
+          "defaultValue": "${{\"String Artifacts\".AUTH_PROVIDER}}"
+        },
+        "AUTH_ISSUER": {
+          "isOptional": false,
+          "description": "The same as String Artifacts'.",
+          "defaultValue": "${{\"String Artifacts\".AUTH_ISSUER}}"
+        },
+        "AUTH_CLIENT_ID": {
+          "isOptional": false,
+          "description": "The same as String Artifacts'.",
+          "defaultValue": "${{\"String Artifacts\".AUTH_CLIENT_ID}}"
+        },
+        "AUTH_CLIENT_SECRET": {
+          "isOptional": false,
+          "description": "The same as String Artifacts'.",
+          "defaultValue": "${{\"String Artifacts\".AUTH_CLIENT_SECRET}}"
+        },
+        "AUTH_BOOTSTRAP_ADMINS": {
+          "isOptional": false,
+          "description": "The same as String Artifacts'.",
+          "defaultValue": "${{\"String Artifacts\".AUTH_BOOTSTRAP_ADMINS}}"
+        },
+        "TRUST_PROXY": {
+          "isOptional": false,
+          "description": "The same as String Artifacts'.",
+          "defaultValue": "${{\"String Artifacts\".TRUST_PROXY}}"
+        },
+        "PORT": {
+          "isOptional": false,
+          "description": "The port the server listens on.",
+          "defaultValue": "8787"
+        },
+        "RAILWAY_DEPLOYMENT_DRAINING_SECONDS": {
+          "isOptional": false,
+          "description": "Time for requests in flight to finish on a redeploy.",
+          "defaultValue": "30"
+        }
+      }
+    },
+    "postgres": {
+      "name": "Postgres",
+      "icon": "https://devicons.railway.app/i/postgresql.svg",
+      "source": {
+        "image": "ghcr.io/railwayapp-templates/postgres-ssl:18"
+      },
+      "deploy": {
+        "requiredMountPath": "/var/lib/postgresql/data"
+      },
+      "volumeMounts": {
+        "postgres-data": {
+          "mountPath": "/var/lib/postgresql/data"
+        }
+      },
+      "variables": {
+        "PGDATA": {
+          "isOptional": false,
+          "description": "Location where the database will be initialized",
+          "defaultValue": "/var/lib/postgresql/data/pgdata"
+        },
+        "PGHOST": {
+          "isOptional": false,
+          "description": "Railway Private Domain Name.",
+          "defaultValue": "${{RAILWAY_PRIVATE_DOMAIN}}"
+        },
+        "PGPORT": {
+          "isOptional": false,
+          "description": "Port to connect to Postgres.",
+          "defaultValue": "5432"
+        },
+        "PGUSER": {
+          "isOptional": false,
+          "description": "Required variable for Data panel",
+          "defaultValue": "${{ POSTGRES_USER }}"
+        },
+        "PGDATABASE": {
+          "isOptional": false,
+          "description": "Required variable for the data panel.",
+          "defaultValue": "${{POSTGRES_DB}}"
+        },
+        "PGPASSWORD": {
+          "isOptional": false,
+          "description": "Required variable for Data panel",
+          "defaultValue": "${{POSTGRES_PASSWORD}}"
+        },
+        "POSTGRES_DB": {
+          "isOptional": false,
+          "description": "Default database created when image is started.",
+          "defaultValue": "railway"
+        },
+        "DATABASE_URL": {
+          "isOptional": false,
+          "description": "URL to connect to Postgres database.",
+          "defaultValue": "postgresql://${{PGUSER}}:${{POSTGRES_PASSWORD}}@${{RAILWAY_PRIVATE_DOMAIN}}:5432/${{PGDATABASE}}"
+        },
+        "POSTGRES_USER": {
+          "isOptional": false,
+          "description": "User to connect to Postgres DB",
+          "defaultValue": "postgres"
+        },
+        "SSL_CERT_DAYS": {
+          "isOptional": true,
+          "description": "SSL certificate expiry in days.",
+          "defaultValue": "820"
+        },
+        "POSTGRES_PASSWORD": {
+          "isOptional": false,
+          "description": "Password to connect to DB",
+          "defaultValue": "${{ secret(32, \"abcdefghijklmnopqrstuvwxyzABCDEFGHIJKLMNOPQRSTUVWXYZ\") }}"
+        },
+        "RAILWAY_DEPLOYMENT_DRAINING_SECONDS": {
+          "isOptional": false,
+          "description": "Allow Postgres to cleanly shut down",
+          "defaultValue": "60"
+        }
+      }
+    }
+  },
+  "buckets": {
+    "files": {
+      "name": "Files"
+    }
+  }
+}

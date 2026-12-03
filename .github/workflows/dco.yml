@@ -1,0 +1,66 @@
+name: DCO
+
+# Every commit in a pull request needs a Signed-off-by line with its author's name and email, which certifies the
+# Developer Certificate of Origin for it (CONTRIBUTING.md). The check reads only the commits and needs no secret, so
+# it runs on forks as it is.
+on:
+  pull_request:
+
+permissions:
+  contents: read
+
+# A pull request pushed again cancels its superseded run.
+concurrency:
+  group: dco-${{ github.event.pull_request.number }}
+  cancel-in-progress: true
+
+jobs:
+  sign-off:
+    runs-on: ubuntu-24.04
+    timeout-minutes: 5
+    steps:
+      - name: Checkout
+        uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1
+        with:
+          fetch-depth: 0
+
+      - name: Check that each commit is signed off by its author
+        env:
+          BASE_REF: ${{ github.base_ref }}
+          BASE_SHA: ${{ github.event.pull_request.base.sha }}
+          HEAD_SHA: ${{ github.event.pull_request.head.sha }}
+        run: |
+          # WHY: the event's base commit can be older than the base branch is now, so both are left out; otherwise a
+          # merge of the newer base would put its commits in the check. Merge commits are skipped: GitHub's "Update
+          # branch" button makes one with no sign-off, and a merge adds no change of its own beyond resolving conflicts.
+          commits="$(git rev-list --no-merges --reverse "$HEAD_SHA" --not "$BASE_SHA" "origin/$BASE_REF")"
+          unsigned=0
+          for sha in $commits; do
+            name="$(git show -s --format=%an "$sha")"
+            email="$(git show -s --format=%ae "$sha")"
+            # WHY: a GitHub App can sign off from another address than the one it commits as. Dependabot commits as
+            # dependabot[bot] <49699333+dependabot[bot]@users.noreply.github.com> and signs off as
+            # dependabot[bot] <support@github.com>, so an app's commit needs a sign-off in its name only.
+            app=false
+            if [[ "$name" == *"[bot]" && "$email" =~ ^[0-9]+\+(.+)@users\.noreply\.github\.com$ && "${BASH_REMATCH[1]}" == "$name" ]]; then
+              app=true
+            fi
+            signed=false
+            while IFS= read -r signoff; do
+              if [[ "${signoff,,}" == "${name,,} <${email,,}>" ]] || { $app && [[ "${signoff,,}" == "${name,,} <"* ]]; }; then
+                signed=true
+              fi
+            done < <(git show -s --format='%(trailers:key=Signed-off-by,valueonly,unfold)' "$sha")
+            if ! $signed; then
+              printf '::error::%s needs Signed-off-by: %s <%s>\n' "$(git show -s --format='%h (%s)' "$sha")" "$name" "$email"
+              unsigned=$((unsigned + 1))
+            fi
+          done
+          count="$(wc -w <<< "$commits")"
+          if [ "$unsigned" -gt 0 ]; then
+            echo "Commits without their author's sign-off: $unsigned of $count. Add it as CONTRIBUTING.md describes:"
+            echo "git commit --amend --no-edit --signoff for the last commit, or git rebase --signoff HEAD~<n> for"
+            echo "the last n, then git push --force-with-lease."
+            exit 1
+          fi
+          echo "Commits signed off by their authors: $count of $count."

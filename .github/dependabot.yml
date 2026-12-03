@@ -1,0 +1,25 @@
+version: 2
+updates:
+  - package-ecosystem: bun
+    directory: /
+    schedule: { interval: weekly }
+    commit-message: { prefix: "chore(deps)" }
+    groups: { dependencies: { patterns: ["*"] } }
+    # TypeScript 7 ships no JavaScript compiler API, which scripts/cloudflare_deploy.ts and
+    # scripts/paas_templates.ts call.
+    ignore: [{ dependency-name: typescript, update-types: ["version-update:semver-major"] }]
+  - package-ecosystem: github-actions
+    directory: /
+    schedule: { interval: weekly }
+    commit-message: { prefix: "chore(deps)" }
+    # Dependabot counts CodeQL's init and analyze as two dependencies, so without a group it can bump one and not
+    # the other.
+    groups: { codeql-action: { patterns: ["github/codeql-action*"] } }
+  - package-ecosystem: cargo
+    directory: /sdks/rust
+    schedule: { interval: weekly }
+    commit-message: { prefix: "chore(deps)" }
+  - package-ecosystem: docker
+    directory: /
+    schedule: { interval: weekly }
+    commit-message: { prefix: "chore(deps)" }

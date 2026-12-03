@@ -1,0 +1,116 @@
+# String Artifacts on Kubernetes. docs/deploy/kubernetes.md explains each value; docs/deploy/README.md lists
+# every setting the server reads.
+
+image:
+  repository: ghcr.io/usestring/string-artifacts
+  # Empty: the chart's appVersion.
+  tag: ""
+  pullPolicy: IfNotPresent
+
+# The app and the content host, with their schemes. They must be different hosts: artifact pages are served
+# only from the content host, so they never run where sign-in cookies live.
+appOrigin: https://artifacts.example.com
+contentOrigin: https://artifacts-content.example.com
+
+# Every setting that is not a secret, as artifacts.toml holds it: [auth] (docs/auth/README.md), [limits], [trash],
+# [analytics], [knowledge], [quotas], [rate_limits], [keyless], [cache] and [oauth].
+config:
+  auth:
+    # docs/auth/README.md lists the providers and what each needs, such as an issuer for oidc.
+    provider: oidc
+    # issuer: https://login.example.com
+    client_id: ""
+    # admin_rule: "domain:example.com"
+    # bootstrap_admins: ["you@example.com"]
+  limits: {}
+  # days: how long a deleted artifact stays restorable before its files are purged (30).
+  trash: {}
+  # days: how long views are kept for analytics (90), unless the team's admins set their own.
+  analytics: {}
+  # stale_days: how long a knowledge entry goes unverified before it is flagged stale (90).
+  knowledge: {}
+  # bytes, artifacts, publishes_per_day: the defaults admins override for the team and per key.
+  quotas: {}
+  # key_writes_per_minute, key_reads_per_minute, sign_ins_per_minute, abuse_reports_per_minute,
+  # state_writes_per_minute, state_reads_per_minute, oauth_registrations_per_minute, device_logins_per_minute,
+  # keyless_publishes_per_minute.
+  rate_limits: {}
+  # publish (false), megabytes (5), live_per_address (20), live_max (1000), global_per_minute (60): publishing with no key,
+  # for a person to claim.
+  keyless: {}
+  # driver (none, memory or redis), megabytes, redis_url. redis shares the cache and the rate limits between
+  # replicas; a redis_url with a password belongs in secrets.redisURL, or REDIS_URL in existingSecret.
+  cache: {}
+  # max_connection_days: the longest an OAuth connection may last where the team sets none (no limit).
+  # device_code_minutes: how long a device login's codes work (10).
+  oauth: {}
+
+storage:
+  # STORE_URL. Empty: the bundled Postgres with postgres.enabled, otherwise SQLite on the /data volume, or the
+  # existingSecret's STORE_URL. With existingSecret this one is set on the pods in plain sight, so a URL with a
+  # password belongs in that Secret instead.
+  records: ""
+  # BLOBS_URL. Empty: the bundled object store with objectStore.enabled, otherwise a directory on the /data
+  # volume, or the existingSecret's BLOBS_URL.
+  files: ""
+
+# The Secret the pods read. Name one you manage, holding SIGNING_KEY, and STORE_URL, BLOBS_URL,
+# REDIS_URL, AUTH_CLIENT_SECRET, S3_ACCESS_KEY_ID and S3_SECRET_ACCESS_KEY as needed (storage.records and
+# storage.files, when set, take the place of the two URLs); or leave it empty and the chart makes one from these values.
+secrets:
+  existingSecret: ""
+  # Required without existingSecret: openssl rand -hex 32. Changing it signs everyone out.
+  signingKey: ""
+  authClientSecret: ""
+  redisURL: ""
+  s3AccessKeyID: ""
+  s3SecretAccessKey: ""
+
+# Believe the X-Forwarded-For, X-Forwarded-Proto and X-Forwarded-Host headers the ingress controller sets, so the
+# per-address rate limits see each client rather than the controller. Turn it off if clients reach the pods directly.
+trustProxy: true
+
+# Runs `bun src/cli.ts migrate` in an init container before each pod starts. Two pods starting together
+# never apply a migration twice.
+migrateOnStart: true
+
+# More than one replica needs Postgres and an S3 bucket: SQLite and a directory live on one pod's volume.
+replicas: 1
+
+# The /data volume, for SQLite and a directory of files. Without it /data is emptied when the pod goes.
+persistence:
+  enabled: false
+  size: 10Gi
+  storageClass: ""
+
+service:
+  type: ClusterIP
+  port: 80
+
+ingress:
+  enabled: false
+  className: ""
+  annotations: {}
+  # e.g. [{ secretName: artifacts-tls, hosts: [artifacts.example.com, artifacts-content.example.com] }]
+  tls: []
+
+resources: {}
+nodeSelector: {}
+tolerations: []
+affinity: {}
+
+# One Postgres pod, for trying the chart out; run a managed Postgres for anything that matters.
+postgres:
+  enabled: false
+  image: postgres:17
+  password: ""
+  storage: 5Gi
+
+# One RustFS pod, an S3-compatible store, for trying the chart out; use a managed bucket for anything that matters.
+objectStore:
+  enabled: false
+  image: rustfs/rustfs:1.0.3
+  accessKey: artifacts
+  secretKey: ""
+  bucket: artifacts
+  storage: 10Gi

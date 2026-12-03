@@ -1,0 +1,295 @@
+name: CI
+
+# The checks every pull request and every commit on main must pass: the typecheck and the suite over each
+# pair of record and file stores, the Worker under wrangler dev with local D1 and R2, the Docker image end to end, alone,
+# under compose and as the Render and Railway templates run it, each SDK's checks and the contract suite, the artifacts
+# command end to end, and a secret scan of the whole history. None of them needs a secret, so they run on forks as
+# they are.
+on:
+  pull_request:
+  push:
+    branches: [main]
+  # release.yml dispatches this on the release pull request's branch. That pull request is opened with
+  # GITHUB_TOKEN, and nothing GITHUB_TOKEN pushes or opens starts a run, except a dispatch.
+  workflow_dispatch:
+
+permissions:
+  contents: read
+
+# A pull request pushed again cancels its superseded run. Pushes to main group by commit, so every commit on
+# main keeps its own verdict.
+concurrency:
+  group: ci-${{ github.event.pull_request.number || github.sha }}
+  cancel-in-progress: true
+
+jobs:
+  typecheck:
+    runs-on: ubuntu-24.04
+    timeout-minutes: 10
+    steps:
+      - name: Checkout
+        uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1
+
+      - name: Set up Bun
+        uses: oven-sh/setup-bun@0c5077e51419868618aeaa5fe8019c62421857d6 # v2
+        with:
+          bun-version: 1.4.4
+
+      - name: Install dependencies
+        run: bun install --frozen-lockfile
+
+      - name: Typecheck
+        run: bun run typecheck
+
+  stores:
+    name: test (STORE=${{ matrix.store }}, BLOBS=${{ matrix.blobs }})
+    runs-on: ubuntu-24.04
+    timeout-minutes: 15
+    strategy:
+      fail-fast: false
+      matrix:
+        store: [sqlite, postgres]
+        blobs: [fs, s3]
+        # The adapters the Cloudflare Worker uses, with bun:sqlite standing in for D1 and an in-memory R2.
+        include:
+          - store: d1
+            blobs: r2
+    # A service whose image is empty is not started, so each job runs only what its pair needs.
+    services:
+      postgres:
+        image: ${{ matrix.store == 'postgres' && 'postgres:17' || '' }}
+        env:
+          POSTGRES_PASSWORD: postgres
+          POSTGRES_DB: artifacts_test
+        ports: ["5432:5432"]
+        options: --health-cmd "pg_isready -U postgres" --health-interval 2s --health-timeout 5s --health-retries 30
+      s3:
+        # WHY: MinIO no longer publishes images, and it hides a file beside a folder of the same name, which
+        # publishing allows. RustFS is S3-compatible, Apache-2.0 and maintained.
+        image: ${{ matrix.blobs == 's3' && 'rustfs/rustfs:1.0.3' || '' }}
+        env:
+          RUSTFS_ACCESS_KEY: artifacts-test
+          RUSTFS_SECRET_KEY: artifacts-test-secret
+        ports: ["9000:9000"]
+      # The cache and rate limits a server with replicas shares; its tests run beside Postgres and skip elsewhere.
+      valkey:
+        image: ${{ matrix.store == 'postgres' && 'valkey/valkey:8.1' || '' }}
+        ports: ["6379:6379"]
+        options: --health-cmd "valkey-cli ping" --health-interval 2s --health-timeout 5s --health-retries 30
+    env:
+      STORE: ${{ matrix.store }}
+      BLOBS: ${{ matrix.blobs }}
+      REDIS_URL: ${{ matrix.store == 'postgres' && 'redis://127.0.0.1:6379' || '' }}
+      POSTGRES_URL: postgres://postgres:postgres@127.0.0.1:5432/artifacts_test
+      S3_ENDPOINT: http://127.0.0.1:9000
+      S3_ACCESS_KEY_ID: artifacts-test
+      S3_SECRET_ACCESS_KEY: artifacts-test-secret
+    steps:
+      - name: Checkout
+        uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1
+
+      - name: Set up Bun
+        uses: oven-sh/setup-bun@0c5077e51419868618aeaa5fe8019c62421857d6 # v2
+        with:
+          bun-version: 1.4.4
+
+      - name: Install dependencies
+        run: bun install --frozen-lockfile
+
+      - name: Wait for the S3 store
+        if: matrix.blobs == 's3'
+        run: for _ in $(seq 1 60); do curl -s -o /dev/null http://127.0.0.1:9000/ && exit 0; sleep 1; done; exit 1
+
+      - name: Test
+        run: bun run test
+
+  wrangler-dev:
+    name: wrangler dev with local D1 and R2
+    runs-on: ubuntu-24.04
+    timeout-minutes: 10
+    steps:
+      - name: Checkout
+        uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1
+
+      - name: Set up Bun
+        uses: oven-sh/setup-bun@0c5077e51419868618aeaa5fe8019c62421857d6 # v2
+        with:
+          bun-version: 1.4.4
+
+      - name: Install dependencies
+        run: bun install --frozen-lockfile
+
+      # WHY: wrangler dev rewrites every request to the first route's host, which would make the app and
+      # content hosts one host, so the run uses wrangler.jsonc without its custom domains.
+      - name: Write wrangler.jsonc without its routes
+        run: |
+          bun -e '
+            import ts from "typescript";
+            const { config, error } = ts.parseConfigFileTextToJson("wrangler.jsonc", await Bun.file("wrangler.jsonc").text());
+            if (error) throw new Error(String(error.messageText));
+            delete config.routes;
+            await Bun.write("wrangler.dev.json", JSON.stringify(config));'
+
+      - name: Apply the migrations to local D1
+        run: bunx wrangler d1 migrations apply DB --local --config wrangler.dev.json
+
+      - name: Add a service account with a write key to local D1
+        run: |
+          key="sk_art_smoke$(openssl rand -hex 16)"
+          echo "SMOKE_KEY=${key}" >> "$GITHUB_ENV"
+          now="$(date -u +%Y-%m-%dT%H:%M:%S.000Z)"
+          bunx wrangler d1 execute DB --local --config wrangler.dev.json --command "
+            INSERT INTO principals (id, kind, email, name, created_at) VALUES ('svc_smoke', 'service', NULL, 'smoke', '${now}');
+            INSERT INTO api_keys (id, principal_id, name, key_hash, prefix, scope, can_act_as, created_by, created_at)
+              VALUES ('key_smoke', 'svc_smoke', 'smoke', '$(printf '%s' "$key" | sha256sum | cut -d' ' -f1)', '${key:0:13}', 'write', 0, 'svc_smoke', '${now}');"
+
+      # WHY: the workerd that the pinned wrangler ships stops at compatibility date 2026-07-21, before
+      # wrangler.jsonc's; Cloudflare runs the deployed Worker on the configured date.
+      - name: Publish, read and delete through the Worker
+        run: |
+          bunx wrangler dev --config wrangler.dev.json --ip 127.0.0.1 --port 8787 --compatibility-date 2026-07-21 \
+            --var APP_ORIGIN:http://localhost:8787 --var CONTENT_ORIGIN:http://127.0.0.1:8787 --var SIGNING_KEY:smoke-signing-key \
+            > wrangler-dev.log 2>&1 &
+          # The app host answers /health; 127.0.0.1 is the content host here.
+          for _ in $(seq 1 90); do curl -fs -o /dev/null http://localhost:8787/health && break; sleep 1; done
+          bun scripts/smoke.ts --app http://localhost:8787 --content http://127.0.0.1:8787 || { cat wrangler-dev.log; exit 1; }
+
+  image:
+    name: docker run and compose, end to end
+    runs-on: ubuntu-24.04
+    timeout-minutes: 20
+    steps:
+      - name: Checkout
+        uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1
+
+      - name: Set up Bun
+        uses: oven-sh/setup-bun@0c5077e51419868618aeaa5fe8019c62421857d6 # v2
+        with:
+          bun-version: 1.4.4
+
+      - name: Set up Docker Buildx
+        uses: docker/setup-buildx-action@f87e5991a6d7451dcb8d9637bfbc97413f497069 # v4.4.1
+
+      - name: Build the image
+        uses: docker/build-push-action@c3c9e263c25d99ce0380d002d59b67737d91b0dc # v7.4.0
+        with:
+          context: .
+          load: true
+          tags: string-artifacts:smoke
+          cache-from: type=gha,scope=image
+          cache-to: type=gha,mode=max,scope=image
+
+      - name: Run it alone and under compose, end to end
+        run: scripts/docker_smoke.sh string-artifacts:smoke
+
+      - name: Install dependencies
+        run: bun install --frozen-lockfile
+
+      - name: Check the Render Blueprint and the Railway template against their schemas
+        run: bun scripts/paas_templates.ts check --render-schema deploy/render/render.schema.json
+
+      - name: Run each PaaS template's services under compose, end to end
+        run: scripts/paas_smoke.sh string-artifacts:smoke
+
+      # WHY: the release pushes arm64 too. Its final stage only copies files, so it builds here without emulation;
+      # a step that runs a command there would need emulation, and fails here first.
+      - name: Build for arm64, as the release does
+        uses: docker/build-push-action@c3c9e263c25d99ce0380d002d59b67737d91b0dc # v7.4.0
+        with:
+          context: .
+          platforms: linux/arm64
+          outputs: type=cacheonly
+          cache-from: type=gha,scope=image-arm64
+          cache-to: type=gha,mode=max,scope=image-arm64
+
+  sdks:
+    name: SDK codegen, tests, linters and contract suite
+    runs-on: ubuntu-24.04
+    timeout-minutes: 20
+    steps:
+      - name: Checkout
+        uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1
+
+      - name: Set up Bun
+        uses: oven-sh/setup-bun@0c5077e51419868618aeaa5fe8019c62421857d6 # v2
+        with:
+          bun-version: 1.4.4
+
+      # WHY: the oldest Go and Rust the SDKs support, so a change that needs newer ones fails here, not for a user.
+      # The Go module has no dependencies to cache.
+      - name: Set up Go
+        uses: actions/setup-go@d8cbb8045d7f43706b9177cceb36c1f91a6644d5 # v7.1.0
+        with:
+          go-version-file: sdks/go/go.mod
+          cache: false
+
+      # The runner image ships rustup, so no action is needed.
+      - name: Set up Rust
+        run: |
+          rust="$(sed -n 's/^rust-version = "\(.*\)"$/\1/p' sdks/rust/Cargo.toml)"
+          rustup toolchain install "${rust:?sdks/rust/Cargo.toml has no rust-version}" --profile minimal \
+            --component clippy,rustfmt --no-self-update
+          rustup default "$rust"
+
+      # The contract suite runs scripts/preview_server.ts, which needs the server's dependencies.
+      - name: Install dependencies
+        run: bun install --frozen-lockfile
+
+      - name: Check the SDKs
+        run: sdks/check.sh
+
+  cli:
+    name: artifacts command, end to end
+    runs-on: ubuntu-24.04
+    timeout-minutes: 15
+    steps:
+      - name: Checkout
+        uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1
+
+      - name: Set up Bun
+        uses: oven-sh/setup-bun@0c5077e51419868618aeaa5fe8019c62421857d6 # v2
+        with:
+          bun-version: 1.4.4
+
+      - name: Set up Go
+        uses: actions/setup-go@d8cbb8045d7f43706b9177cceb36c1f91a6644d5 # v7.1.0
+        with:
+          go-version-file: sdks/go/go.mod
+          cache: false
+
+      - name: Install dependencies
+        run: bun install --frozen-lockfile
+
+      # WHY: ARTIFACTS_E2E_BREW stays off. On this image the formula's install first clones all of homebrew/core,
+      # into a brew prefix the runner's user may not write.
+      - name: Run every command, then install a release by script, go install, npm and the image
+        working-directory: sdks/go
+        env:
+          ARTIFACTS_E2E: "1"
+          ARTIFACTS_E2E_DOCKER: "1"
+        run: go test ./cmd/artifacts/
+
+  secrets:
+    name: secret scan of the whole history
+    runs-on: ubuntu-24.04
+    timeout-minutes: 5
+    env:
+      GITLEAKS_VERSION: 8.30.1
+      GITLEAKS_SHA256: 551f6fc83ea457d62a0d98237cbad105af8d557003051f41f3e7ca7b3f2470eb
+    steps:
+      - name: Checkout
+        uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1
+        with:
+          fetch-depth: 0
+
+      # The release binary rather than gitleaks-action, which needs a license key on organization repositories.
+      - name: Install gitleaks
+        run: |
+          tarball="gitleaks_${GITLEAKS_VERSION}_linux_x64.tar.gz"
+          curl -sSfL -o "$RUNNER_TEMP/$tarball" "https://github.com/gitleaks/gitleaks/releases/download/v${GITLEAKS_VERSION}/$tarball"
+          echo "$GITLEAKS_SHA256  $RUNNER_TEMP/$tarball" | sha256sum -c -
+          tar -xzf "$RUNNER_TEMP/$tarball" -C "$RUNNER_TEMP" gitleaks
+
+      # The whole history, not just this change: it is published with the repository.
+      - name: Scan the history
+        run: '"$RUNNER_TEMP/gitleaks" git --no-banner --redact .'

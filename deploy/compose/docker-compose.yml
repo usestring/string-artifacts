@@ -1,0 +1,75 @@
+# String Artifacts on one machine: the server, and by default Postgres and RustFS, an S3-compatible file store.
+# install -m 600 .env.example .env, fill it in, then: docker compose up -d. .env picks the database and the file store, with
+# no change here; docs/deploy/docker.md has the rest.
+name: string-artifacts
+
+services:
+  # Each bundled store runs only while its profile is in COMPOSE_PROFILES.
+  postgres:
+    image: postgres:17
+    profiles: [postgres]
+    environment:
+      POSTGRES_USER: artifacts
+      POSTGRES_PASSWORD: ${POSTGRES_PASSWORD:-}
+      POSTGRES_DB: artifacts
+    volumes:
+      - postgres:/var/lib/postgresql/data
+    healthcheck:
+      test: ["CMD", "pg_isready", "-U", "artifacts", "-d", "artifacts"]
+      interval: 2s
+      timeout: 5s
+      retries: 30
+    restart: unless-stopped
+
+  s3:
+    image: rustfs/rustfs:1.0.3
+    profiles: [s3]
+    environment:
+      RUSTFS_ACCESS_KEY: ${S3_ACCESS_KEY_ID:-}
+      RUSTFS_SECRET_KEY: ${S3_SECRET_ACCESS_KEY:-}
+    volumes:
+      - s3:/data
+    healthcheck:
+      test: ["CMD", "curl", "-fs", "-o", "/dev/null", "http://127.0.0.1:9000/health"]
+      interval: 2s
+      timeout: 5s
+      retries: 30
+    restart: unless-stopped
+
+  # The image migrates at start (MIGRATE_ON_START): it applies what the database lacks and creates the bucket,
+  # waiting up to a minute for each, then checks both stores before it takes requests. ARTIFACTS_IMAGE names a
+  # release to pull; without one, compose builds string-artifacts:local from this checkout, a name no release uses.
+  artifacts:
+    image: ${ARTIFACTS_IMAGE:-string-artifacts:local}
+    build: ../..
+    env_file: .env
+    environment:
+      # WHY: an .env from before profiles would run neither bundled store; this stops compose and says what to set.
+      COMPOSE_PROFILES: ${COMPOSE_PROFILES?set COMPOSE_PROFILES in .env, to postgres,s3 for the bundled stores or empty for neither}
+      STORE_URL: ${STORE_URL:-postgres://artifacts:${POSTGRES_PASSWORD:-}@postgres:5432/artifacts}
+      BLOBS_URL: ${BLOBS_URL:-s3://artifacts?endpoint=http://s3:9000&region=us-east-1}
+    # WHY: a port published without a host address is open on every interface, past firewalls such as ufw. Loopback
+    # serves a proxy on this machine; to serve other machines, or a proxy on another host, set ARTIFACTS_BIND.
+    ports:
+      - "${ARTIFACTS_BIND:-127.0.0.1}:${ARTIFACTS_PORT:-8787}:8787"
+    # Where a SQLite STORE_URL and a file: BLOBS_URL keep their data.
+    volumes:
+      - data:/data
+    # A database or a bucket on this machine, outside compose, is host.docker.internal.
+    extra_hosts:
+      - host.docker.internal:host-gateway
+    depends_on:
+      postgres:
+        condition: service_healthy
+        required: false
+      s3:
+        condition: service_healthy
+        required: false
+    # The server waits up to 20 seconds for requests in flight; Docker's default would stop it after 10.
+    stop_grace_period: 30s
+    restart: unless-stopped
+
+volumes:
+  postgres:
+  s3:
+  data:

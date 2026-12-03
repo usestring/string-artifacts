@@ -1,0 +1,22 @@
+[package]
+name = "string-artifacts"
+version = "1.0.0"
+edition = "2021"
+rust-version = "1.88"
+description = "Typed client for String Artifacts: publish, read, version and share the pages agents make."
+license = "Apache-2.0"
+repository = "https://github.com/usestring/string-artifacts"
+readme = "README.md"
+keywords = ["artifacts", "agents", "mcp", "publishing"]
+categories = ["api-bindings", "web-programming::http-client"]
+
+[dependencies]
+base64 = "0.23"
+bytes = "1"
+reqwest = { version = "0.13", default-features = false, features = ["json", "rustls", "http2"] }
+serde = { version = "1", features = ["derive"] }
+serde_json = "1"
+tokio = { version = "1", features = ["sync", "time"] }
+
+[dev-dependencies]
+tokio = { version = "1", features = ["macros", "rt-multi-thread", "net", "io-util", "io-std", "sync"] }

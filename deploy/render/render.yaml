@@ -1,0 +1,122 @@
+# yaml-language-server: $schema=https://render.com/schema/render.yaml.json
+#
+# String Artifacts on Render, maintained by its community. Two web services run the published image, one for
+# each host, so each gets an onrender.com address of its own: string-artifacts serves the app and
+# string-artifacts-content serves artifact pages. They share a Render Postgres for the records and an
+# S3-compatible bucket you bring, such as R2, for the files. docs/deploy/render.md walks through a deploy.
+services:
+  - type: web
+    name: string-artifacts
+    runtime: image
+    image:
+      url: ghcr.io/usestring/string-artifacts:latest
+    plan: 0.5c-512mb
+    healthCheckPath: /ready
+    envVars:
+      - key: APP_ORIGIN
+        fromService:
+          name: string-artifacts
+          type: web
+          envVarKey: RENDER_EXTERNAL_URL
+      - key: CONTENT_ORIGIN
+        fromService:
+          name: string-artifacts-content
+          type: web
+          envVarKey: RENDER_EXTERNAL_URL
+      - key: STORE_URL
+        fromDatabase:
+          name: string-artifacts-db
+          property: connectionString
+      # The bucket and its keys, such as s3://<bucket>?endpoint=https://<account id>.r2.cloudflarestorage.com&region=auto
+      - key: BLOBS_URL
+        sync: false
+      - key: S3_ACCESS_KEY_ID
+        sync: false
+      - key: S3_SECRET_ACCESS_KEY
+        sync: false
+      - key: SIGNING_KEY
+        generateValue: true
+      # Sign-in: github, with a GitHub OAuth app's client, and your email address as the first admin.
+      - key: AUTH_PROVIDER
+        sync: false
+      - key: AUTH_CLIENT_ID
+        sync: false
+      - key: AUTH_CLIENT_SECRET
+        sync: false
+      - key: AUTH_BOOTSTRAP_ADMINS
+        sync: false
+      - key: TRUST_PROXY
+        value: "true"
+
+  # The same server with the same settings, which it takes from string-artifacts.
+  - type: web
+    name: string-artifacts-content
+    runtime: image
+    image:
+      url: ghcr.io/usestring/string-artifacts:latest
+    plan: 0.5c-512mb
+    healthCheckPath: /ready
+    envVars:
+      - key: APP_ORIGIN
+        fromService:
+          name: string-artifacts
+          type: web
+          envVarKey: RENDER_EXTERNAL_URL
+      - key: CONTENT_ORIGIN
+        fromService:
+          name: string-artifacts-content
+          type: web
+          envVarKey: RENDER_EXTERNAL_URL
+      - key: STORE_URL
+        fromDatabase:
+          name: string-artifacts-db
+          property: connectionString
+      - key: BLOBS_URL
+        fromService:
+          name: string-artifacts
+          type: web
+          envVarKey: BLOBS_URL
+      - key: S3_ACCESS_KEY_ID
+        fromService:
+          name: string-artifacts
+          type: web
+          envVarKey: S3_ACCESS_KEY_ID
+      - key: S3_SECRET_ACCESS_KEY
+        fromService:
+          name: string-artifacts
+          type: web
+          envVarKey: S3_SECRET_ACCESS_KEY
+      - key: SIGNING_KEY
+        fromService:
+          name: string-artifacts
+          type: web
+          envVarKey: SIGNING_KEY
+      - key: AUTH_PROVIDER
+        fromService:
+          name: string-artifacts
+          type: web
+          envVarKey: AUTH_PROVIDER
+      - key: AUTH_CLIENT_ID
+        fromService:
+          name: string-artifacts
+          type: web
+          envVarKey: AUTH_CLIENT_ID
+      - key: AUTH_CLIENT_SECRET
+        fromService:
+          name: string-artifacts
+          type: web
+          envVarKey: AUTH_CLIENT_SECRET
+      - key: AUTH_BOOTSTRAP_ADMINS
+        fromService:
+          name: string-artifacts
+          type: web
+          envVarKey: AUTH_BOOTSTRAP_ADMINS
+      - key: TRUST_PROXY
+        value: "true"
+
+databases:
+  - name: string-artifacts-db
+    databaseName: artifacts
+    user: artifacts
+    plan: 0.1c-256mb
+    postgresMajorVersion: "18"

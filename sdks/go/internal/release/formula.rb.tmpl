@@ -1,0 +1,47 @@
+# The artifacts command of String Artifacts {{.Version}}, written by sdks/go/internal/release for a Homebrew tap.
+class Artifacts < Formula
+  desc "String Artifacts from a terminal: publish, list, pull, share and sync pages"
+  homepage "https://github.com/{{.Repo}}/tree/main/sdks/go/cmd/artifacts"
+  version "{{.Version}}"
+  license "Apache-2.0"
+{{if or .MacARM .MacIntel}}
+  on_macos do
+{{- with .MacARM}}
+    on_arm do
+      url "{{.URL}}"
+      sha256 "{{.SHA256}}"
+    end
+{{- end}}
+{{- with .MacIntel}}
+    on_intel do
+      url "{{.URL}}"
+      sha256 "{{.SHA256}}"
+    end
+{{- end}}
+  end
+{{end}}
+{{- if or .LinuxARM .LinuxIntel}}
+  on_linux do
+{{- with .LinuxARM}}
+    on_arm do
+      url "{{.URL}}"
+      sha256 "{{.SHA256}}"
+    end
+{{- end}}
+{{- with .LinuxIntel}}
+    on_intel do
+      url "{{.URL}}"
+      sha256 "{{.SHA256}}"
+    end
+{{- end}}
+  end
+{{end}}
+  def install
+    bin.install "artifacts"
+  end
+
+  test do
+    assert_match version.to_s, shell_output("#{bin}/artifacts --version")
+    assert_match "not signed in", shell_output("#{bin}/artifacts whoami 2>&1", 3)
+  end
+end

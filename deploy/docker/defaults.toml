@@ -1,0 +1,17 @@
+# What the Docker image runs with when neither the environment nor ARTIFACTS_CONFIG sets a value. The image
+# points ARTIFACTS_DEFAULTS here, below both; docs/deploy/docker.md lists these defaults.
+
+[domains]
+# Browsers send every *.localhost name to this machine, so these are two hosts with no DNS to set up.
+app = "http://app.artifacts.localhost:8787"
+content = "http://content.artifacts.localhost:8787"
+
+[storage]
+# Everything stays on the volume at /data: with SQLite and no SIGNING_KEY, the server keeps the key it makes
+# beside the database too.
+records = "sqlite:///data/artifacts.db"
+files = "file:///data/blobs"
+
+[server]
+# Run alone, the image has no separate step to migrate in.
+migrate_on_start = true

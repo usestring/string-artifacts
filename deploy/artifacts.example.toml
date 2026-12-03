@@ -1,0 +1,115 @@
+# The settings a self-hosted String Artifacts reads from the file ARTIFACTS_CONFIG names. Each is also an
+# environment variable, which wins (docs/deploy/README.md lists them). Secrets never go here: set SIGNING_KEY,
+# AUTH_CLIENT_SECRET, the S3 keys and a STORE_URL holding a password in the environment, or in files that
+# SIGNING_KEY_FILE and the like name.
+
+[domains]
+# Two different hosts. Artifact pages are served only from the content host.
+app = "https://artifacts.example.com"
+content = "https://artifacts-content.example.com"
+# Chat hosts that show pages inline through MCP Apps: every origin their frames sit in (docs/agents.md, MCP Apps).
+# ui_frame_ancestors = ["https://claude.ai", "https://*.claudemcpcontent.com"]
+
+[storage]
+# STORE_URL: sqlite:///var/lib/string-artifacts/artifacts.db, or postgres://user@host:5432/database
+records = "sqlite:///var/lib/string-artifacts/artifacts.db"
+# BLOBS_URL: file:///var/lib/string-artifacts/blobs, or s3://bucket?endpoint=https://…&region=…
+files = "file:///var/lib/string-artifacts/blobs"
+
+[auth]
+# docs/auth/README.md: the provider, its client, and who is an admin.
+provider = "oidc"
+issuer = "https://login.example.com"
+client_id = "string-artifacts"
+# Or your own Supabase project, with no client (docs/auth/supabase.md):
+# provider = "supabase"
+# issuer = "https://<project ref>.supabase.co/auth/v1"
+# supabase_publishable_key = "sb_publishable_…"
+# supabase_methods = ["google", "email"]
+admin_rule = ["domain:example.com"]
+# bootstrap_admins = ["you@example.com"]
+# allowed_domains = ["example.com"]
+# members_publish = true
+
+[limits]
+# What one version may hold.
+files = 500
+megabytes = 25
+# What one artifact's saved state may hold: its shared collections, and its viewers' own areas as much again.
+# state_bytes = 1048576
+# state_documents = 1000
+
+[trash]
+# Days a deleted artifact stays restorable before the purge job removes its files.
+days = 30
+
+[analytics]
+# Days views are kept for each artifact's analytics; the team's admins can set their own under Admin > Analytics.
+# days = 90
+
+[thumbnails]
+# A browser that renders each version's thumbnail over the Chrome DevTools Protocol, which must reach the content
+# host; none renders no thumbnails.
+# browser = "http://chrome:9222"
+
+[slack]
+# The Slack app serves the team's workspace. SLACK_BOT_TOKEN and SLACK_SIGNING_SECRET are secrets, set in the
+# environment.
+
+[mail]
+# Who notification emails come from; RESEND_API_KEY, a secret, sends them.
+# from = "String Artifacts <artifacts@example.com>"
+
+[knowledge]
+# Days a knowledge entry goes unverified before it is flagged stale.
+# stale_days = 90
+
+[quotas]
+# Defaults that admins override for the team and per key on /admin.
+# bytes = 5368709120
+# artifacts = 5000
+# publishes_per_day = 500
+
+[rate_limits]
+# Calls a minute: writes and reads per API key, sign-ins, abuse reports, OAuth client registrations and publishes with no
+# key per client address, a page's saved-state writes and reads per artifact, and device logins started and codes tried
+# per person and address.
+# key_writes_per_minute = 60
+# key_reads_per_minute = 600
+# sign_ins_per_minute = 30
+# abuse_reports_per_minute = 5
+# state_writes_per_minute = 60
+# state_reads_per_minute = 600
+# oauth_registrations_per_minute = 10
+# device_logins_per_minute = 10
+# keyless_publishes_per_minute = 5
+
+[keyless]
+# Publishing with no key: a page a signed-in person claims within 24 hours, or the purge job removes. Off unless true.
+# publish = false
+# megabytes = 5
+# live_per_address = 20
+# live_max = 1000
+# global_per_minute = 60
+
+[oauth]
+# The longest an OAuth connection may last, in days, where the team sets nothing on /admin. Unset: no limit.
+# max_connection_days = 365
+# How long a device login's codes work, in minutes.
+# device_code_minutes = 10
+
+[cache]
+# What never changes, each version's list of files and their bytes, kept so a page's files skip storage: none,
+# memory, or redis to share it, and the rate limits, between servers. A redis_url with a password is a secret:
+# set REDIS_URL in the environment instead.
+# driver = "memory"
+# megabytes = 32
+# redis_url = "redis://127.0.0.1:6379"
+
+[server]
+port = 8787
+host = "127.0.0.1"
+# Behind Caddy: take each client's address from its X-Forwarded-For, for the per-address rate limits.
+trust_proxy = true
+# Apply new migrations, and create the bucket, before taking requests, rather than in a separate migrate step.
+# migrate_on_start = true

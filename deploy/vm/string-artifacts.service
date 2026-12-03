@@ -1,0 +1,29 @@
+# systemd unit for String Artifacts on one machine; docs/deploy/vm.md installs it.
+[Unit]
+Description=String Artifacts
+After=network-online.target
+Wants=network-online.target
+
+[Service]
+User=string-artifacts
+Group=string-artifacts
+WorkingDirectory=/opt/string-artifacts
+Environment=ARTIFACTS_CONFIG=/etc/string-artifacts/artifacts.toml
+# SIGNING_KEY=…, AUTH_CLIENT_SECRET=…, and S3 keys or a STORE_URL with a password when used.
+EnvironmentFile=/etc/string-artifacts/secrets.env
+ExecStartPre=/usr/local/bin/bun src/cli.ts migrate
+ExecStart=/usr/local/bin/bun src/server.ts
+Restart=on-failure
+TimeoutStopSec=30
+NoNewPrivileges=true
+ProtectSystem=strict
+ProtectHome=true
+PrivateTmp=true
+StateDirectory=string-artifacts
+# systemd's defaults, a 0755 folder and umask 0022, would let every account on the machine read the database and
+# the files of private pages.
+StateDirectoryMode=0700
+UMask=0077
+
+[Install]
+WantedBy=multi-user.target

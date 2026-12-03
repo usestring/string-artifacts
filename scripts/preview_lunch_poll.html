@@ -1,0 +1,34 @@
+<div id="poll"></div><p id="status"></p>
+<style>button.kpi{border:0;font:inherit;cursor:pointer}button.kpi.picked{outline:3px solid #0647d4}</style>
+<script>
+const OPTIONS = ["Tacos", "Ramen", "Salad bar"];
+addEventListener("DOMContentLoaded", async () => {
+  const poll = document.getElementById("poll");
+  const status = document.getElementById("status");
+  const state = window.stringArtifacts && window.stringArtifacts.state;
+  if (!state) {
+    status.textContent = "Open this page signed in to vote.";
+    return;
+  }
+  let mine = await state.get("mine", "vote", { scope: "private" });
+  async function draw() {
+    const { documents } = await state.list("votes", { limit: 100 });
+    poll.replaceChildren(...OPTIONS.map((option) => {
+      const button = document.createElement("button");
+      button.className = "kpi" + (mine && mine.data.choice === option ? " picked" : "");
+      const count = document.createElement("b");
+      count.textContent = documents.filter((vote) => vote.data.choice === option).length;
+      button.append(count, option);
+      button.onclick = () => pick(option);
+      return button;
+    }));
+    status.textContent = mine ? "You picked " + mine.data.choice + "." : "Pick one.";
+  }
+  async function pick(choice) {
+    const vote = mine ? await state.set("votes", mine.data.vote, { choice }) : await state.add("votes", { choice });
+    mine = await state.set("mine", "vote", { choice, vote: vote.id }, { scope: "private" });
+    await draw();
+  }
+  await draw();
+});
+</script>
