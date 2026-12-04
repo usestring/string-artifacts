@@ -1079,7 +1079,9 @@ function versionsMenu(caller: Caller | null, access: Access, artifact: ArtifactR
   const items = versions
     .map((entry) => {
       const forked = entry.forked_from ? `<br><span class="muted small">${forkedFrom(entry.forked_from, false)}</span>` : "";
-      const label = `v${entry.version} · ${escapeHTML(entry.on_behalf_of ?? entry.published_by)}${entry.on_behalf_of ? ` <span class="muted">via ${escapeHTML(entry.published_by)}</span>` : ""} · ${relativeTime(entry.created_at)}${entry.message ? `<br><span class="muted small">${escapeHTML(entry.message)}</span>` : ""}${forked}`;
+      // WHY: someone signed out gets a publisher's name alone, and a person mint-key made has none, so the label leaves it out rather than a blank.
+      const who = entry.on_behalf_of ?? entry.published_by;
+      const label = `v${entry.version}${who ? ` · ${escapeHTML(who)}` : ""}${entry.on_behalf_of ? ` <span class="muted">via ${escapeHTML(entry.published_by)}</span>` : ""} · ${relativeTime(entry.created_at)}${entry.message ? `<br><span class="muted small">${escapeHTML(entry.message)}</span>` : ""}${forked}`;
       const link =
         entry.version === viewing ? `<span class="current">${label}</span>` : `<a href="/a/${escapeHTML(id)}?v=${entry.version}">${label}</a>`;
       if (!canRestore || entry.blobPrefix === currentPrefix) return `<li>${link}</li>`;
@@ -1394,11 +1396,12 @@ function entryMenu(caller: Caller | null, id: string, entry: EntryInfo, viewing:
 /** The bar's title: the page's name, badges and folder, and who published the version in view and how; `status` follows the badges. */
 function pageTitle(summary: ArtifactSummary, artifact: ArtifactRow, version: VersionSummary, access: Access, isOwner: boolean, entry: EntryInfo | null = null, status = ""): string {
   const id = artifact.id;
+  // WHY: as in the Versions menu, a publisher with no name is left out for someone signed out, with its "by", rather than a blank.
   const published = version.on_behalf_of ? `${escapeHTML(version.on_behalf_of)} via ${escapeHTML(version.published_by)}` : escapeHTML(version.published_by);
   const older = version.version === artifact.current_version ? "" : ` · <a href="/a/${escapeHTML(id)}">latest is v${artifact.current_version}</a>`;
   const made = [escapeHTML(madeLine(version)), summary.forked_from ? forkedFrom(summary.forked_from, true) : ""].filter(Boolean).join(" · ");
   return `<div class="title"><div class="title-line"><h1 title="${escapeHTML(summary.title)}">${escapeHTML(summary.title)}</h1>${summary.is_template ? templateBadge() : ""}${entry ? entryBadges(entry) : ""}${visibilityBadge(artifact.visibility, isOwner)}${status}</div>
-<div class="byline">${pathLink(summary, isOwner ? "mine" : access.via === "direct" || access.via === "project" ? "shared" : "org")} <span class="muted small" data-version-line>v${version.version} by ${published}${made ? ` · ${made}` : ""} · ${relativeTime(version.created_at)} · ${formatBytes(version.bytes)}${older}</span></div></div>`;
+<div class="byline">${pathLink(summary, isOwner ? "mine" : access.via === "direct" || access.via === "project" ? "shared" : "org")} <span class="muted small" data-version-line>v${version.version}${published ? ` by ${published}` : ""}${made ? ` · ${made}` : ""} · ${relativeTime(version.created_at)} · ${formatBytes(version.bytes)}${older}</span></div></div>`;
 }
 
 /** /a/<id>?edit: the page and the edit bar alone, its frame's view token carrying the edit flag. */
