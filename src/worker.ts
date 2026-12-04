@@ -6,6 +6,7 @@ import { assertConfig, OriginsError, type Config, type Env } from "./config";
 import { handleContent } from "./content";
 import { HTTPError } from "./errors";
 import { runJobs } from "./jobs";
+import { ClientCredentialsError } from "./login/provider";
 import { finishLogin, logout, startLogin, submitLogin } from "./login/session";
 import { llmsTxt } from "./llms_txt";
 import { handleMCP } from "./mcp";
@@ -76,9 +77,9 @@ export default {
       for (const [name, value] of Object.entries(appSecurityHeaders(config, response.headers.get(FORM_TARGET_HEADER)))) secured.headers.set(name, value);
       return secured;
     } catch (error) {
-      // WHY: unlike other settings, the hostnames are named on the page, since a new deploy reached on one host has no
-      // other way to tell whoever opened it that it needs a second.
-      if (error instanceof OriginsError) {
+      // WHY: unlike other settings, these are named on the page: whoever opens a new deploy has no other way to learn
+      // that it needs a second host, or why signing in fails without its OAuth client.
+      if (error instanceof OriginsError || error instanceof ClientCredentialsError) {
         console.error(JSON.stringify({ message: "cannot serve", error: error.message }));
         return new Response(error.message, { status: 503, headers: { "content-type": "text/plain; charset=utf-8" } });
       }

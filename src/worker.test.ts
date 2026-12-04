@@ -6,6 +6,7 @@ import { assertConfig } from "./config";
 import { LINKS_TAG } from "./content";
 import { base64URLEncode } from "./crypto_helpers";
 import { createService, createSession, mintKey, recordSignIn } from "./identity";
+import { LOGIN_COOKIE } from "./login/provider";
 import type { Blobs } from "./store/blobs";
 import type { Store } from "./store/store";
 import { APP, blobKeys, buildEnv, CONTENT, FakeContext, fakeS3 } from "./testing/fakes";
@@ -748,6 +749,35 @@ describe("two hostnames", () => {
     const post = (origin: string) => send(new Request(`${APP}/auth/logout`, { method: "POST", headers: { origin } }));
     expect((await post(APP)).status).toBe(302);
     expect((await post("https://elsewhere.test")).status).toBe(403);
+  });
+});
+
+describe("sign-in client settings", () => {
+  test("a provider without its OAuth client answers sign-in with the settings to set, never their values, and logs them", async () => {
+    const set = { AUTH_CLIENT_ID: "client-id-that-is-set", AUTH_CLIENT_SECRET: "client-secret-that-is-set" };
+    const login = `${APP}/auth/login`;
+    const cases: [Request, Parameters<typeof buildEnv>[0], string[]][] = [
+      [new Request(login), { AUTH_PROVIDER: "clerk", AUTH_CLIENT_ID: "" }, ["AUTH_CLIENT_ID"]],
+      [new Request(login), { AUTH_PROVIDER: "oidc", AUTH_CLIENT_SECRET: undefined }, ["AUTH_CLIENT_SECRET"]],
+      [new Request(login), { AUTH_PROVIDER: "github", AUTH_ISSUER: undefined, AUTH_CLIENT_ID: "", AUTH_CLIENT_SECRET: "" }, ["AUTH_CLIENT_ID", "AUTH_CLIENT_SECRET"]],
+      // A sign-in that began before the secret went reaches the same check on its way back.
+      [new Request(`${APP}/auth/callback?state=s&code=c`, { headers: { cookie: `${LOGIN_COOKIE}=s.n.v.%2F` } }), { AUTH_CLIENT_SECRET: "" }, ["AUTH_CLIENT_SECRET"]]
+    ];
+    const log = spyOn(console, "error").mockImplementation(() => {});
+    try {
+      for (const [index, [request, overrides, missing]] of cases.entries()) {
+        const response = await worker.fetch(request, buildEnv({ ...set, ...overrides, STORE: env.STORE }), ctx);
+        expect(response.status).toBe(503);
+        expect(response.headers.get("content-type")).toBe("text/plain; charset=utf-8");
+        const text = await response.text();
+        for (const name of Object.keys(set)) expect(text.includes(name)).toBe(missing.includes(name));
+        for (const value of Object.values(set)) expect(text).not.toContain(value);
+        expect(JSON.parse(log.mock.calls[index][0])).toEqual({ message: "cannot serve", error: text });
+      }
+      expect(log).toHaveBeenCalledTimes(cases.length);
+    } finally {
+      log.mockRestore();
+    }
   });
 });
 
