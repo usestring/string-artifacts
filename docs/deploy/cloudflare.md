@@ -125,10 +125,33 @@ for [compose](docker.md#with-compose).
 
 ## Try it locally first
 
-`wrangler dev` runs the Worker with a local D1 and R2. Give it two local origins:
+`wrangler dev` runs the Worker with a local D1 and R2. Apply the migrations, and add a service account with a write
+key for testing, as CI does. Like every key, it is stored only as its SHA-256:
 
 ```bash
 bunx wrangler d1 migrations apply DB --local
+key="sk_art_local$(openssl rand -hex 16)"
+now="$(date -u +%Y-%m-%dT%H:%M:%S.000Z)"
+bunx wrangler d1 execute DB --local --command "
+  INSERT INTO principals (id, kind, email, name, created_at) VALUES ('svc_local', 'service', NULL, 'local', '${now}');
+  INSERT INTO api_keys (id, principal_id, name, key_hash, prefix, scope, can_act_as, created_by, created_at)
+    VALUES ('key_local', 'svc_local', 'local', '$(printf '%s' "$key" | openssl dgst -sha256 -r | cut -d' ' -f1)',
+      '${key:0:13}', 'write', 0, 'svc_local', '${now}');"
+```
+
+In a second terminal, start it with two local origins:
+
+```bash
 bunx wrangler dev --port 8787 \
   --var APP_ORIGIN:http://localhost:8787 --var CONTENT_ORIGIN:http://127.0.0.1:8787 --var SIGNING_KEY:local-only
 ```
+
+Back in the first, publish a page with the key, read it back and delete it:
+
+```bash
+SMOKE_KEY="$key" bun scripts/smoke.ts --app http://localhost:8787 --content http://127.0.0.1:8787
+```
+
+An agent connects to `http://localhost:8787/mcp` with the same key, set up as [docs/agents.md](../agents.md#mcp)
+shows. The insert runs once; delete `.wrangler/state` to start over. The key is for local testing only: a deployed
+Worker gets its keys from `/agents`, after sign-in.
