@@ -136,15 +136,20 @@ them.
 | `check` | names the records and files in use, connects to the database, writes, reads and deletes a test file, and exits 1 naming the setting to fix: `STORE_URL`, `BLOBS_URL`, `S3_ACCESS_KEY_ID` or `S3_SECRET_ACCESS_KEY`. Each request gives up after 30 seconds. The server runs the same check before it listens, after `MIGRATE_ON_START` migrates. With `AUTH_PROVIDER=supabase` it also asks the project whether sign-in can work |
 | `setup-supabase --project-ref <ref> \| --organization <slug> --name <name> --region <region>` | makes a Supabase project, or an existing one, the server's sign-in, records and files through Supabase's Management API, migrates, and prints the settings; run again, it changes nothing ([supabase.md](supabase.md#one-command)) |
 | `migrate` | applies the migrations the database has not recorded, each in its own transaction, then creates the bucket or the directory `BLOBS_URL` names if it is missing. It waits up to a minute for either to come up. Two at once never apply a migration twice |
-| `mint-key --email <address> [--scope write] [--name <name>] [--expires-days <days>]` | creates an API key that acts as that person, read-only unless `--scope write`, creating the person if need be. It prints the key, and only the key, to stdout once |
+| `mint-key --email <address> [--scope write] [--name <name>] [--expires-days <days>]` | creates an API key that acts as that person, read-only unless `--scope write`, creating the person if need be. It prints the key, and only the key, to stdout once. Minting puts no one in the team; signing in once or an admin's invite does (below) |
 | `create-service --name <name> [--key <key name> --scope write] [--can-act-as]` | creates a service account such as `helpdesk`, and with `--key` a key for it; `--can-act-as` lets the key send `X-Act-As` |
 | `reindex [--all]` | indexes for search every artifact not yet purged that the index lacks or holds an older version of, reading its files from `BLOBS_URL`, and with `--all` every one again. The scheduled jobs do the same 50 artifacts a run, so it is only needed to finish at once |
 | `export --url <app origin> --out <directory> [--include-events] [--since <time>]` | exports the team of the key's holder, one of its admins, from any instance, over its API: `manifest.json` and every file, each checked |
 | `import --url <app origin> --dir <directory>` | imports an export's directory into the team of the key's holder, one of its admins who may publish |
 
 The first admin needs no key: name them in `AUTH_BOOTSTRAP_ADMINS` and sign in. A key from `mint-key` is how
-an agent or a script starts without a browser. `export` and `import` take the key in `ARTIFACTS_KEY` and need no
-stores, so they run from any machine ([Moving the team](#moving-the-team)).
+an agent or a script starts without a browser, but until its person signs in once or an admin invites them
+(`invite_member`), it publishes private and public pages only and sees no `org` ones. An admin an
+[email term](../auth/README.md#admins) names, `AUTH_BOOTSTRAP_ADMINS` included, acts in the team from the start,
+but their key holds the admin role that `invite_member`, `export` and `import` need only after their first sign-in.
+So sign the first admin in once before relying on the team's roles or `org` pages through keys. `export` and
+`import` take the key in `ARTIFACTS_KEY` and need no stores, so they run from any machine
+([Moving the team](#moving-the-team)).
 
 ## Back up and restore
 
