@@ -56,7 +56,9 @@ the provider's job. A signed-in viewer who cannot open an artifact sees the not-
   disabling people and their agents, takedowns, quotas and the event log there) work only from a browser
   session, never through an API key. Opening or deleting someone else's artifact is not one of
   them. They are the team's admins too, a role that, like that of a member made an admin, also works
-  through their own key ([Team and audit](#team-and-audit)).
+  through their own key once their first sign-in has stored it; until then, the key of an admin an email
+  term names acts as a member's. An admin role a `claim:` term gives is never stored, so it stays in the
+  browser session ([Team and audit](#team-and-audit)).
 - **Members** are everyone else with a verified email; `whoami` reports their role as `customer`. They
   hold roles like anyone. `MEMBERS_PUBLISH` is `true` by default; with `MEMBERS_PUBLISH=false` they hold
   nothing that publishes: they cannot publish or edit through
