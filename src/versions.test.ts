@@ -113,6 +113,19 @@ describe("list_versions", () => {
     expect(signedOut).not.toContain("dana@string.example");
   });
 
+  test("leaves the name out, rather than blank, for someone signed out when the publisher has none", async () => {
+    const dana = await assertUser(env.STORE, "dana@string.example", "", NOW());
+    const id = await versions(await key(dana.id, "write"), [{ html: "one", visibility: "public" }, { html: "two" }]);
+    const signedOut = await (await page(id)).text();
+    // The line under the title and each Versions menu label, as they read.
+    const text = (html: string) => html.replace(/<[^>]+>/g, "");
+    const line = text(signedOut.match(/data-version-line>(.*?)<\/span>/)?.[1] ?? "");
+    const labels = (signedOut.match(/Versions \(2\)<\/summary>.*?<ol>(.*?)<\/ol>/s)?.[1] ?? "").split("</li>").filter(Boolean).map(text);
+    expect([line, ...labels].filter((read) => read.includes(" by  ") || read.includes("·  ·"))).toEqual([]);
+    expect(line).toStartWith("v2 · Published through MCP · ");
+    expect(labels).toEqual(["v2 · just now", "v1 · just now"]);
+  });
+
   test("names the person a service published for by their email when they have no name, except to someone signed out", async () => {
     // A service acting for someone who has never signed in makes them from an email alone, with no name.
     const asErin = { "x-act-as": "erin@example.com" };
