@@ -2113,9 +2113,10 @@ function summarizeVersion(config: Config, row: VersionRow, caller: Caller | null
     title: row.title,
     bytes: row.bytes,
     message: row.message,
-    // WHY: what opens for anyone, a public page or a share link, never shows the address of a person with no name.
+    // WHY: what opens for anyone, a public page or a share link, never shows the address of a person with no name; it
+    // leaves out one a service published for, so the page names the service alone rather than a blank.
     published_by: caller ? displayName(row.created_by_name, row.created_by_email, row.created_by) : row.created_by_name,
-    on_behalf_of: row.on_behalf_of ? (row.on_behalf_of_name || row.on_behalf_of_email) : null,
+    on_behalf_of: row.on_behalf_of ? (caller ? displayName(row.on_behalf_of_name, row.on_behalf_of_email, row.on_behalf_of) : row.on_behalf_of_name || null) : null,
     created_at: row.created_at,
     surface: row.surface ?? null,
     made_by: madeBy(provenance),

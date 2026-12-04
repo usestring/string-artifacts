@@ -112,6 +112,25 @@ describe("list_versions", () => {
     expect(signedOut).toContain("Versions (2)");
     expect(signedOut).not.toContain("dana@string.example");
   });
+
+  test("names the person a service published for by their email when they have no name, except to someone signed out", async () => {
+    // A service acting for someone who has never signed in makes them from an email alone, with no name.
+    const asErin = { "x-act-as": "erin@example.com" };
+    const id = await versions(helpdesk, [{ html: "one", visibility: "public" }, { html: "two" }], asErin);
+    const forWhom = (listed: { version: number; on_behalf_of: string | null }[]) => listed.map((version) => [version.version, version.on_behalf_of]);
+    const byEmail = [
+      [2, "erin@example.com"],
+      [1, "erin@example.com"]
+    ];
+    expect(forWhom((await callTool(helpdesk, "list_versions", { artifact_id: id }, asErin)).structuredContent.versions)).toEqual(byEmail);
+    expect(forWhom((await callTool(ana.key, "list_versions", { artifact_id: id })).structuredContent.versions)).toEqual(byEmail);
+    expect(await (await page(id, "", ana.cookie)).text()).toContain("data-version-line>v2 by erin@example.com via helpdesk · ");
+    const signedOut = await (await page(id)).text();
+    expect(signedOut).not.toContain("erin@example.com");
+    // Signed out, the line under the title and the Versions menu both name the service alone.
+    expect(signedOut).toContain("data-version-line>v2 by helpdesk · ");
+    for (const version of [1, 2]) expect(signedOut).toContain(`v${version} · helpdesk · `);
+  });
 });
 
 describe("diff_versions", () => {
