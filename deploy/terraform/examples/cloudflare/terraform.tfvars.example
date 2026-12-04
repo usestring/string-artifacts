@@ -1,4 +1,5 @@
-# cp terraform.tfvars.example terraform.tfvars, fill it in, and pass the client secret in the environment:
+# cp terraform.tfvars.example terraform.tfvars and fill it in. With a login provider, pass its client secret in the
+# environment:
 #   export TF_VAR_auth_client_secret=…
 
 account_id   = "<Cloudflare account ID>"
@@ -6,9 +7,11 @@ zone_id      = "<ID of the zone holding both hosts>"
 app_host     = "artifacts.example.com"
 content_host = "artifacts-content.example.com"
 
-# docs/auth/README.md: the provider, its client, and who is an admin. Register https://<app_host>/auth/callback.
+# docs/auth/README.md: who is an admin, and how people sign in. With no provider, they sign in with an email address
+# and a password kept in the database; docs/deploy/terraform.md gives the first admin theirs. A login provider
+# instead: uncomment it and its client, and register https://<app_host>/auth/callback.
 settings = {
-  AUTH_PROVIDER         = "github"
-  AUTH_CLIENT_ID        = "<client ID>"
   AUTH_BOOTSTRAP_ADMINS = "you@example.com"
+  # AUTH_PROVIDER  = "github"
+  # AUTH_CLIENT_ID = "<client ID>"
 }

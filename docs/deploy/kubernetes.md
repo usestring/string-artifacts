@@ -31,19 +31,27 @@ helm install artifacts deploy/helm/string-artifacts --namespace artifacts --crea
   --set appOrigin=https://artifacts.example.com --set contentOrigin=https://artifacts-content.example.com \
   --set ingress.enabled=true --set ingress.className=<your ingress class> \
   --set postgres.enabled=true --set objectStore.enabled=true \
-  --set config.auth.provider=oidc --set config.auth.issuer=https://login.example.com \
-  --set config.auth.client_id=<client id> --set secrets.authClientSecret=<client secret> \
   --set 'config.auth.bootstrap_admins={you@example.com}'
 ```
 
 Each pod first runs `bun src/cli.ts migrate` in an init container, which waits for Postgres and the bucket,
 applies what the database lacks and creates the bucket. Then the server starts and `/ready` admits traffic.
-The chart keeps `SIGNING_KEY` and the other secrets in a Secret it makes, and upgrades keep them. To make a
-first API key:
+The chart keeps `SIGNING_KEY` and the other secrets in a Secret it makes, and upgrades keep them. People sign in with
+an email address and a password kept in the database ([docs/auth/password.md](../auth/password.md)): give yourself
+yours, which it prints once, and sign in. To make a first API key, too:
 
 ```bash
 kubectl -n artifacts exec deploy/artifacts-string-artifacts -c artifacts -- \
+  bun src/cli.ts set-password --email you@example.com
+kubectl -n artifacts exec deploy/artifacts-string-artifacts -c artifacts -- \
   bun src/cli.ts mint-key --email you@example.com --scope write
+```
+
+To sign in through a login provider instead ([docs/auth](../auth/README.md)), add its settings to the install:
+
+```bash
+  --set config.auth.provider=oidc --set config.auth.issuer=https://login.example.com \
+  --set config.auth.client_id=<client id> --set secrets.authClientSecret=<client secret>
 ```
 
 Without an Ingress, `kubectl -n artifacts port-forward svc/artifacts-string-artifacts 8787:80` reaches it;

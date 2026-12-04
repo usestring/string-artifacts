@@ -20,7 +20,8 @@ cp deploy/artifacts.example.toml /etc/string-artifacts/artifacts.toml
 cp deploy/vm/string-artifacts.service /etc/systemd/system/
 ```
 
-Edit `/etc/string-artifacts/artifacts.toml`: the two hosts, the `[auth]` settings, and storage. The example
+Edit `/etc/string-artifacts/artifacts.toml`: the two hosts, who the admins are in `[auth]`, and storage. People sign
+in with an email address and a password by default; for a login provider, set it and its client there too. The example
 keeps the database and files under `/var/lib/string-artifacts`, which systemd creates for the service and keeps
 readable by it alone. Put the secrets in `/etc/string-artifacts/secrets.env`, readable only by root (systemd
 reads it before dropping to the service's user):
@@ -28,7 +29,6 @@ reads it before dropping to the service's user):
 ```bash
 cat > /etc/string-artifacts/secrets.env <<EOF
 SIGNING_KEY=$(openssl rand -hex 32)
-AUTH_CLIENT_SECRET=<your provider's client secret>
 EOF
 chmod 600 /etc/string-artifacts/secrets.env
 systemctl daemon-reload
@@ -36,7 +36,8 @@ systemctl enable --now string-artifacts
 ```
 
 The unit runs `bun src/cli.ts migrate` before each start, then the server on `127.0.0.1:8787`.
-`journalctl -u string-artifacts` shows it listening, or the setting it lacks.
+`journalctl -u string-artifacts` shows it listening, or the setting it lacks. With a login provider, add its
+`AUTH_CLIENT_SECRET=` line to `secrets.env`.
 
 ## TLS
 
@@ -46,16 +47,20 @@ each request on with its `Host` header, which is how the server tells the two ho
 address in `X-Forwarded-For`, which the example's `trust_proxy = true` believes for the per-address rate limits.
 The server listens on `127.0.0.1` only, so nothing reaches it around Caddy.
 
-## First key
+## First admin and first key
 
 Run a command as the service does, as its user with its settings and umask, so the files it touches stay the
-service's alone:
+service's alone. With password sign-in, the first one gives the first admin, whom `admin_rule` or `bootstrap_admins`
+names, a password it prints once; the second makes a key:
 
 ```bash
-systemd-run --pty --wait --collect --uid=string-artifacts --working-directory=/opt/string-artifacts \
-  -p UMask=0077 -p EnvironmentFile=/etc/string-artifacts/secrets.env \
-  -E ARTIFACTS_CONFIG=/etc/string-artifacts/artifacts.toml \
-  /usr/local/bin/bun src/cli.ts mint-key --email you@example.com --scope write
+as_service() {
+  systemd-run --pty --wait --collect --uid=string-artifacts --working-directory=/opt/string-artifacts \
+    -p UMask=0077 -p EnvironmentFile=/etc/string-artifacts/secrets.env \
+    -E ARTIFACTS_CONFIG=/etc/string-artifacts/artifacts.toml /usr/local/bin/bun src/cli.ts "$@"
+}
+as_service set-password --email you@example.com
+as_service mint-key --email you@example.com --scope write
 ```
 
 ## Upgrade

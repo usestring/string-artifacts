@@ -14,6 +14,7 @@
     "typecheck": "bunx --no-install tsrs -p tsconfig.json --noEmit"
   },
   "dependencies": {
+    "@phi-ag/argon2": "0.6.4",
     "postgres": "4.2.0",
     "sucrase": "3.35.1"
   },
@@ -37,22 +38,16 @@
         "description": "The origin artifact pages are served from, such as `https://artifacts-content.example.com`. It must be a second hostname, apart from `APP_ORIGIN`."
       },
       "AUTH_PROVIDER": {
-        "description": "`oidc`, `clerk` or `github` ([sign-in settings](https://github.com/usestring/string-artifacts/blob/main/docs/auth/README.md))."
+        "description": "`password` to sign in with an email address and a password kept in D1, with no OAuth app; or `oidc`, `clerk`, `github` or `supabase`, which also need their client's `AUTH_CLIENT_ID` and `AUTH_CLIENT_SECRET` as secrets ([sign-in settings](https://github.com/usestring/string-artifacts/blob/main/docs/auth/README.md))."
       },
       "AUTH_ISSUER": {
-        "description": "Your sign-in provider's issuer URL, such as `https://login.example.com`. Clear it for `github`, which has none."
+        "description": "For `oidc`, `clerk` or `supabase`, your sign-in provider's issuer URL, such as `https://login.example.com`. Leave it empty for `password` and `github`."
       },
       "AUTH_ADMIN_RULE": {
-        "description": "Who the admins are, such as `domain:example.com` or `emails:you@example.com` ([admin rule](https://github.com/usestring/string-artifacts/blob/main/docs/auth/README.md))."
+        "description": "Who the admins are, such as `domain:example.com` or `emails:you@example.com` ([admin rule](https://github.com/usestring/string-artifacts/blob/main/docs/auth/README.md)). With `password`, name yourself, then set your password ([the first admin](https://github.com/usestring/string-artifacts/blob/main/docs/deploy/cloudflare.md#the-first-admin))."
       },
       "SIGNING_KEY": {
         "description": "Signs view tokens and sign-in state. Generate one with `openssl rand -hex 32`."
-      },
-      "AUTH_CLIENT_ID": {
-        "description": "The client ID of the OAuth client you registered, with the redirect URI `<APP_ORIGIN>/auth/callback`."
-      },
-      "AUTH_CLIENT_SECRET": {
-        "description": "That OAuth client's secret."
       },
       "DB": {
         "description": "The D1 database for records. Each deploy applies the migrations it lacks."

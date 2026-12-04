@@ -46,7 +46,8 @@ the title is a conventional commit (`pr-title.yml`), and a check that every comm
 services above before changing a store. `scripts/smoke.ts` checks any instance end to end, given its two
 origins and a write key: publish over MCP, read back, find it with `search_artifacts` (skipped before
 migration 0017), open signed out on both hosts, delete, purge.
-`scripts/docker_smoke.sh` checks a built image: the image alone with only sign-in set, again on the same volume,
+`scripts/docker_smoke.sh` checks a built image, signing in with a password: the image alone with only the first admin
+set, again on the same volume,
 then under compose with four `.env` files (the bundled Postgres and RustFS, SQLite and a directory, and each
 bundled store beside one in another project), each checked with `scripts/smoke.ts` and with only the
 containers it needs running. It also checks that `check` names the setting for a wrong password or key, a
@@ -89,7 +90,7 @@ ships with the code instead and
 runs after its deploy. Code can also check for what a migration adds, as publishing does for
 `0004_provenance.sql`'s columns, the trash for `0005_trash.sql`'s, restoring for
 `0006_restored_from.sql`'s, every project feature for `0007_projects.sql`'s, sharing and agents for
-`0009_principals_grants.sql`'s, key restrictions for `0010_key_restrictions.sql`'s, favorites for `0012_favorites.sql`'s, share links for `0013_share_links.sql`'s, comments for `0014_comments.sql`'s, webhooks for `0016_webhooks.sql`'s, search for `0017_artifact_text.sql`'s, analytics for `0018_views.sql`'s, OAuth for `0020_oauth.sql`'s, exports and imports for `0021_exports.sql`'s, the knowledge base for `0022_knowledge_base.sql`'s, reviews for `0023_review_requests.sql`'s, thumbnails and notifications for `0024_notifications.sql`'s, saved state for `0025_artifact_state.sql`'s, recipients' links and use limits for `0027_link_limits.sql`'s, device login for `0031_device_login.sql`'s and page errors for `0037_page_errors.sql`'s (the store's `hasColumn` and `hasTable`, `src/store/store.ts`), and then ship in one deploy with it: until the migration runs it
+`0009_principals_grants.sql`'s, key restrictions for `0010_key_restrictions.sql`'s, favorites for `0012_favorites.sql`'s, share links for `0013_share_links.sql`'s, comments for `0014_comments.sql`'s, webhooks for `0016_webhooks.sql`'s, search for `0017_artifact_text.sql`'s, analytics for `0018_views.sql`'s, OAuth for `0020_oauth.sql`'s, exports and imports for `0021_exports.sql`'s, the knowledge base for `0022_knowledge_base.sql`'s, reviews for `0023_review_requests.sql`'s, thumbnails and notifications for `0024_notifications.sql`'s, saved state for `0025_artifact_state.sql`'s, recipients' links and use limits for `0027_link_limits.sql`'s, device login for `0031_device_login.sql`'s, page errors for `0037_page_errors.sql`'s and password sign-in for `0039_passwords.sql`'s (the store's `hasColumn` and `hasTable`, `src/store/store.ts`), and then ship in one deploy with it: until the migration runs it
 stores nothing new and fails nothing.
 
 Every new migration ships with its Postgres twin of the same name in `migrations/postgres/`, which

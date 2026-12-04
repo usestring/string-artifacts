@@ -26,6 +26,7 @@ file ([Changing databases](#changing-databases)).
 | Engine: one server, SQLite and a directory | one container and nothing else to run; the signing key made for you | one server's data only, on its disk or volume |
 | Engine: Postgres and an S3-compatible bucket | several servers over one database; any managed Postgres (RDS, Cloud SQL, Neon) and bucket | two more services to run or pay for |
 | Engine: Supabase, Postgres and Storage | managed Postgres and Storage in one project, beside Supabase Auth; `setup-supabase` sets them up in one command | a hosted service to depend on; S3 access keys made by hand in the dashboard; Storage's upload limit, at most 50 MB a file on the Free plan; Free projects pause after a week without activity |
+| Sign-in: password, the default | accounts in the instance's own database, with nothing to register or run; admins add people and reset passwords on `/admin` ([docs/auth/password.md](../auth/password.md)) | no sign-up, emailed resets or email verification: an admin sends each person a link; on Cloudflare about 35 ms of CPU a sign-in, past the Free plan's 10 ms ([cloudflare.md](cloudflare.md#password-sign-in-and-the-cpu-limit)) |
 | Sign-in: Clerk | Clerk's hosted users and sign-in | a Clerk account and its OAuth client |
 | Sign-in: OpenID Connect | any provider with discovery: WorkOS, Auth0, Okta, Keycloak, Google | an OAuth client; one provider per instance |
 | Sign-in: GitHub | GitHub accounts, nothing else to run | no claims, so admins come only from `domain:` or `emails:` terms |
@@ -71,7 +72,7 @@ a password. On Cloudflare the same settings are Worker vars and secrets.
 | `TRUST_PROXY` | `[server] trust_proxy` | `false` | believe the proxy in front: the client's address from the last `X-Forwarded-For` value, which the per-address rate limits key on, and the scheme and host from the last `X-Forwarded-Proto` and `X-Forwarded-Host`, the host only when it is the app's or the content's. Turn it on behind a proxy; leave it off when clients reach the server directly, since a client could then name any address |
 | `MIGRATE_ON_START` | `[server] migrate_on_start` | `false`; `true` in the Docker image | apply the migrations the database lacks, and create the bucket, before taking requests, waiting up to a minute for each store, as `migrate` does |
 | `QUOTA_BYTES`, `QUOTA_ARTIFACTS`, `QUOTA_PUBLISHES_PER_DAY` | `[quotas] bytes`, `artifacts`, `publishes_per_day` | 5 GB, 5,000, 500 | the defaults for the team's storage and artifacts and for publishes a day per key, which admins override on `/admin` ([Abuse controls](../operations.md#abuse-controls)) |
-| `KEY_WRITES_PER_MINUTE`, `KEY_READS_PER_MINUTE`, `SIGN_INS_PER_MINUTE`, `ABUSE_REPORTS_PER_MINUTE`, `OAUTH_REGISTRATIONS_PER_MINUTE`, `STATE_WRITES_PER_MINUTE`, `STATE_READS_PER_MINUTE`, `DEVICE_LOGINS_PER_MINUTE`, `KEYLESS_PUBLISHES_PER_MINUTE` | `[rate_limits] key_writes_per_minute` and so on | 60, 600, 30, 5, 10, 60, 600, 10, 5 | calls a minute per API key, per client address and, for a page's saved state, per artifact, kept in the database, or in Redis with `CACHE_DRIVER=redis` ([Abuse controls](../operations.md#abuse-controls)) |
+| `KEY_WRITES_PER_MINUTE`, `KEY_READS_PER_MINUTE`, `SIGN_INS_PER_MINUTE`, `ABUSE_REPORTS_PER_MINUTE`, `OAUTH_REGISTRATIONS_PER_MINUTE`, `STATE_WRITES_PER_MINUTE`, `STATE_READS_PER_MINUTE`, `DEVICE_LOGINS_PER_MINUTE`, `KEYLESS_PUBLISHES_PER_MINUTE`, `PASSWORD_ATTEMPTS_PER_MINUTE` | `[rate_limits] key_writes_per_minute` and so on | 60, 600, 30, 5, 10, 60, 600, 10, 5, 10 | calls a minute per API key, per client address, for a page's saved state per artifact and, for password tries, per email address, kept in the database, or in Redis with `CACHE_DRIVER=redis` ([Abuse controls](../operations.md#abuse-controls)) |
 | `KEYLESS_PUBLISH`, `KEYLESS_MAX_MEGABYTES`, `KEYLESS_LIVE_PER_ADDRESS`, `KEYLESS_LIVE_MAX`, `KEYLESS_GLOBAL_PER_MINUTE` | `[keyless] publish`, `megabytes`, `live_per_address`, `live_max`, `global_per_minute` | `false`, 5, 20, 1,000, 60 | whether an agent with no key may publish a page a person claims within 24 hours, what one page may hold, how many may wait from one network and in all, and how many everyone together may publish a minute ([Publishing with no key](../agents.md#publishing-with-no-key)) |
 | `CACHE_DRIVER` | `[cache] driver` | `memory` | `none`, `memory` or `redis`: where each server keeps what never changes, a version's list of files and their bytes, so loading a page reads them from storage once ([Caching](../operations.md#caching)). `redis` keeps them in Redis or Valkey too, shared by every server, with the per-minute rate limits |
 | `CACHE_MEGABYTES` | `[cache] megabytes` | 32; 8 on Cloudflare | the memory each server's cache may use; it keeps no file over 4 MB, or over an eighth of this |
@@ -85,10 +86,11 @@ a password. On Cloudflare the same settings are Worker vars and secrets.
 TOML lists become the comma (or, for `admin_rule`, `scopes` and `ui_frame_ancestors`, space) separated values the
 variables take.
 An unknown key, a missing required setting or a value out of range stops the server at start with a message
-naming it. So does sign-in that is not set up: the server needs `AUTH_PROVIDER`, the provider's client
-(`AUTH_CLIENT_ID` and `AUTH_CLIENT_SECRET`, and `AUTH_ISSUER` for `clerk` and `oidc`; for `supabase`, `AUTH_ISSUER`
-and `AUTH_SUPABASE_PUBLISHABLE_KEY` instead), and an admin in `AUTH_BOOTSTRAP_ADMINS` or `AUTH_ADMIN_RULE`, and names
-every one that is missing.
+naming it. So does sign-in that is not set up: the server needs an admin in `AUTH_BOOTSTRAP_ADMINS` or
+`AUTH_ADMIN_RULE`, and with a login provider in `AUTH_PROVIDER`, its client (`AUTH_CLIENT_ID` and
+`AUTH_CLIENT_SECRET`, and `AUTH_ISSUER` for `clerk` and `oidc`; for `supabase`, `AUTH_ISSUER` and
+`AUTH_SUPABASE_PUBLISHABLE_KEY` instead), and names every one that is missing. With `AUTH_PROVIDER` unset, people
+sign in with a password ([docs/auth/password.md](../auth/password.md)).
 
 ### Where records live
 
@@ -137,12 +139,14 @@ them.
 | `setup-supabase --project-ref <ref> \| --organization <slug> --name <name> --region <region>` | makes a Supabase project, or an existing one, the server's sign-in, records and files through Supabase's Management API, migrates, and prints the settings; run again, it changes nothing ([supabase.md](supabase.md#one-command)) |
 | `migrate` | applies the migrations the database has not recorded, each in its own transaction, then creates the bucket or the directory `BLOBS_URL` names if it is missing. It waits up to a minute for either to come up. Two at once never apply a migration twice |
 | `mint-key --email <address> [--scope write] [--name <name>] [--expires-days <days>]` | creates an API key that acts as that person, read-only unless `--scope write`, creating the person if need be. It prints the key, and only the key, to stdout once. Minting puts no one in the team; signing in once or an admin's invite does (below) |
+| `set-password --email <address> [--sql]` | for password sign-in, sets that person's password, creating the person if need be: one piped in on stdin, or with nothing piped, a new one it prints to stdout once. Their other password, any set-password link and their sessions end. `--sql` prints the SQL that does it instead, for a Worker's D1 database ([cloudflare.md](cloudflare.md#the-first-admin)) |
 | `create-service --name <name> [--key <key name> --scope write] [--can-act-as]` | creates a service account such as `helpdesk`, and with `--key` a key for it; `--can-act-as` lets the key send `X-Act-As` |
 | `reindex [--all]` | indexes for search every artifact not yet purged that the index lacks or holds an older version of, reading its files from `BLOBS_URL`, and with `--all` every one again. The scheduled jobs do the same 50 artifacts a run, so it is only needed to finish at once |
 | `export --url <app origin> --out <directory> [--include-events] [--since <time>]` | exports the team of the key's holder, one of its admins, from any instance, over its API: `manifest.json` and every file, each checked |
 | `import --url <app origin> --dir <directory>` | imports an export's directory into the team of the key's holder, one of its admins who may publish |
 
-The first admin needs no key: name them in `AUTH_BOOTSTRAP_ADMINS` and sign in. A key from `mint-key` is how
+The first admin needs no key: name them in `AUTH_BOOTSTRAP_ADMINS`, give them a password with `set-password` when
+people sign in with one, and sign in. A key from `mint-key` is how
 an agent or a script starts without a browser, but until its person signs in once or an admin invites them
 (`invite_member`), it publishes private and public pages only and sees no `org` ones. An admin an
 [email term](../auth/README.md#admins) names, `AUTH_BOOTSTRAP_ADMINS` included, acts in the team from the start,
@@ -186,7 +190,8 @@ bun src/cli.ts import --url https://artifacts.new.example.com --dir ./move
 ```
 
 Pages keep their ids where the new instance has them free, so `/a/<id>` links work there once the app host's
-name moves too. Share links are made anew and agents come back without keys; people sign in as before, by email.
+name moves too. Share links are made anew and agents come back without keys; people sign in as before, by email,
+except that passwords stay behind: with password sign-in, an admin gives each person a link again.
 Events stay in `manifest.json`, and the new instance's log starts with the import. `scripts/backup_smoke.sh`
 also moves the team from a Docker instance to a fresh one, and from `wrangler dev` to Docker and back.
 
@@ -202,10 +207,10 @@ instance and another one, as above. On one server, from SQLite to Postgres or ba
    when it is not set. Under compose, only `.env` changes
    ([Switch the database or file store](docker.md#switch-the-database-or-file-store)).
 3. Sign in as someone the admin rule names, which makes you the team's admin there, and make yourself a
-   write key on `/agents`.
+   write key on `/agents`. With password sign-in, give yourself a password with `set-password` first.
 4. Import the export with that key.
 
-Keys and sign-ins do not move, so
+Keys, sessions and passwords do not move, so
 people sign in again and make new keys. The old database and files stay as they were, so setting the two URLs
 back returns to them; keep them until every page reads back.
 

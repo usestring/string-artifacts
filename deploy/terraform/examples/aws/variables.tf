@@ -31,13 +31,14 @@ variable "bucket_name" {
 
 variable "settings" {
   type        = map(string)
-  description = "Sign-in and the other settings that are not secret, by variable name (docs/deploy/README.md), such as AUTH_PROVIDER, AUTH_CLIENT_ID and AUTH_BOOTSTRAP_ADMINS."
+  description = "Sign-in and the other settings that are not secret, by variable name (docs/deploy/README.md), such as AUTH_BOOTSTRAP_ADMINS, and AUTH_PROVIDER and AUTH_CLIENT_ID for a login provider."
 }
 
 variable "auth_client_secret" {
   type        = string
   sensitive   = true
-  description = "AUTH_CLIENT_SECRET, the sign-in provider's client secret. Pass it as TF_VAR_auth_client_secret."
+  default     = ""
+  description = "AUTH_CLIENT_SECRET, a login provider's client secret; empty for password sign-in. Pass it as TF_VAR_auth_client_secret."
 }
 
 variable "deletion_protection" {

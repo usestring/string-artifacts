@@ -1,6 +1,7 @@
 import { readCookie } from "../auth";
 import type { Config } from "../config";
 import { randomSecret, seal, sha256Base64URL, unseal } from "../crypto_helpers";
+import { layout } from "../html";
 import { isAdminByClaims, isAdminByEmail } from "./admin_rule";
 
 /** Who a provider says signed in, mapped through the instance's admin rule. */
@@ -15,6 +16,9 @@ export type Identity = {
 /** A refusal is a reason to show the person; why it happened goes to the log. */
 export type LoginResult = { identity: Identity } | { refusal: string };
 
+/** Whom a provider's own form signed in, with no round trip to anyone, and where they were heading. */
+export type Submitted = { identity: Identity; returnPath: string };
+
 /** One way to sign in. Sessions, the people table and refusal pages are shared (session.ts). */
 export interface LoginProvider {
   /**
@@ -23,8 +27,11 @@ export interface LoginProvider {
    */
   start(config: Config, returnPath: string, retried: boolean, method: string | null): Promise<Response>;
   finish(config: Config, request: Request, url: URL): Promise<LoginResult>;
-  /** A form that provider's sign-in page posts to /auth/login, such as an address to email a link to. */
-  submit?(config: Config, request: Request): Promise<Response>;
+  /**
+   * A form that provider's sign-in page posts to /auth/login, such as an address to email a link to: a page to show,
+   * or, for a form that signs someone in itself, whom.
+   */
+  submit?(config: Config, request: Request): Promise<Response | Submitted>;
 }
 
 export const LOGIN_COOKIE = "__Host-artifacts_login";
@@ -33,6 +40,13 @@ export const COULD_NOT_VERIFY = "We could not verify that sign-in. Start again."
 
 export function cookie(name: string, value: string, maxAgeSeconds: number): string {
   return `${name}=${value}; Path=/; Secure; HttpOnly; SameSite=Lax; Max-Age=${maxAgeSeconds}`;
+}
+
+/** A provider's own page, such as its sign-in form, centered under the mark, never cached. */
+export function providerPage(title: string, body: string, status: number, cookies: string[] = [], head?: string): Response {
+  const headers = new Headers({ "content-type": "text/html; charset=utf-8", "cache-control": "private, no-store" });
+  for (const value of cookies) headers.append("set-cookie", value);
+  return new Response(layout({ title, caller: null, body: `<main class="centered">\n<img class="mark" src="/brand/string-mark.svg" alt="" width="64" height="64">\n${body}\n</main>`, showSignIn: false, head }), { status, headers });
 }
 
 export function redirect(location: string, cookies: string[] = []): Response {

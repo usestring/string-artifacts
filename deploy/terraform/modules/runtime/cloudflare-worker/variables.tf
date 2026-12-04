@@ -26,7 +26,7 @@ variable "name" {
 
 variable "script_file" {
   type        = string
-  description = "The bundled Worker, worker.js from `bunx wrangler deploy --dry-run --outdir dist`."
+  description = "The bundled Worker, worker.js from `bunx wrangler deploy --dry-run --outdir dist`, beside the WebAssembly modules it imports, which go up with it."
 }
 
 variable "assets_directory" {

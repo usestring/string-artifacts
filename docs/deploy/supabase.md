@@ -112,5 +112,5 @@ AUTH_BOOTSTRAP_ADMINS=you@example.com
 
 Then `bun src/cli.ts migrate` makes the schema, its tables and the bucket, and `check` tries the database, the bucket and
 the project's sign-in, naming the setting to fix. The server checks its other settings when it starts.
-The Render and Railway templates ask for an OAuth client: for Supabase sign-in there, delete `AUTH_CLIENT_ID` and
-`AUTH_CLIENT_SECRET` after deploying and add the `AUTH_SUPABASE_` settings.
+On Render and Railway, whose templates set up password sign-in, add `AUTH_PROVIDER=supabase`, `AUTH_ISSUER` and the
+`AUTH_SUPABASE_` settings to both services after deploying.

@@ -6,22 +6,28 @@ import { claimTermsVersion, isAdminByEmail } from "./admin_rule";
 import { clerk } from "./clerk";
 import { github } from "./github";
 import { genericOIDC } from "./oidc";
-import { cookie, LOGIN_COOKIE, readLoginAttempt, readState, redirect, refuse, safeReturnPath, START_AGAIN, type LoginProvider } from "./provider";
+import { password } from "./password";
+import { cookie, LOGIN_COOKIE, readLoginAttempt, readState, redirect, refuse, safeReturnPath, START_AGAIN, type Identity, type LoginProvider, type Submitted } from "./provider";
 import { supabase } from "./supabase";
 
 /** A refusal carries where the person was heading, so trying again goes back there. */
 export type LoginOutcome = { response: Response } | { refusal: string; returnPath: string };
 
-const PROVIDERS: Record<Config["auth"]["provider"], LoginProvider> = { clerk, oidc: genericOIDC, github, supabase };
+const PROVIDERS: Record<Config["auth"]["provider"], LoginProvider> = { clerk, oidc: genericOIDC, github, supabase, password };
 
 export function startLogin(config: Config, url: URL): Promise<Response> {
   return PROVIDERS[config.auth.provider].start(config, safeReturnPath(config, url.searchParams.get("return")), false, url.searchParams.get("method"));
 }
 
 /** A post from the provider's own sign-in page; a provider without one has nothing at this address. */
-export async function submitLogin(config: Config, request: Request): Promise<Response> {
+export async function submitLogin(config: Config, request: Request): Promise<LoginOutcome> {
   const provider = PROVIDERS[config.auth.provider];
-  return provider.submit ? provider.submit(config, request) : new Response("Not found", { status: 404 });
+  return signInSubmitted(config, request, provider.submit ? await provider.submit(config, request) : new Response("Not found", { status: 404 }));
+}
+
+/** What a form answered: its page as it is, or, for one that found whom to sign in, their session. */
+export function signInSubmitted(config: Config, request: Request, submitted: Response | Submitted): Promise<LoginOutcome> {
+  return submitted instanceof Response ? Promise.resolve({ response: submitted }) : signIn(config, request, submitted.identity, submitted.returnPath);
 }
 
 /**
@@ -46,7 +52,14 @@ export async function finishLogin(config: Config, request: Request, url: URL): P
   const { returnPath } = readLoginAttempt(config, request);
   const result = await PROVIDERS[config.auth.provider].finish(config, request, url);
   if ("refusal" in result) return { refusal: result.refusal, returnPath };
-  const { identity } = result;
+  return signIn(config, request, result.identity, returnPath);
+}
+
+/**
+ * Where every way of signing in ends, whatever the provider: the address must be verified and allowed, the person's
+ * row and team are recorded, and a disabled account is refused before the session is made.
+ */
+async function signIn(config: Config, request: Request, identity: Identity, returnPath: string): Promise<LoginOutcome> {
   if (!identity.email || !identity.emailVerified) {
     return { refusal: "Verify your email address with the account you sign in with, then sign in again.", returnPath };
   }

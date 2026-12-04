@@ -2,20 +2,26 @@
 // it by what it says (skipped while the instance waits for migration 0017), open it signed out as a visitor
 // would (the viewer page, then the file from the content host under its sandbox), open it through the view link
 // an MCP Apps host frames, open its share link and give the link a password, confirm a signed-out visit to the
-// gallery goes to sign-in, and to the provider with --provider, then delete the page and purge it.
+// gallery goes to sign-in, and to the provider with --provider, or with --email sign in with a password and open
+// Settings, then delete the page and purge it.
 //
 //   bun scripts/smoke.ts --app https://artifacts.example.com --content https://content.example.com --key sk_art_…
 //
 // SMOKE_KEY may carry the key instead of --key, which keeps it out of the process list. --provider takes the
-// start of the provider's authorization URL, such as https://github.com/login/oauth/authorize.
+// start of the provider's authorization URL, such as https://github.com/login/oauth/authorize. --email takes the
+// address of someone with password sign-in, whose password is in SMOKE_PASSWORD.
 import { parseArgs } from "node:util";
 
-const { values } = parseArgs({ options: { app: { type: "string" }, content: { type: "string" }, key: { type: "string" }, provider: { type: "string" } } });
+const { values } = parseArgs({
+  options: { app: { type: "string" }, content: { type: "string" }, key: { type: "string" }, provider: { type: "string" }, email: { type: "string" } }
+});
 const app = values.app?.replace(/\/+$/, "");
 const content = values.content?.replace(/\/+$/, "");
 const key = values.key ?? process.env.SMOKE_KEY;
 if (!app || !content || !key) {
-  console.error("usage: bun scripts/smoke.ts --app <app origin> --content <content origin> [--key <write key> | SMOKE_KEY=<write key>] [--provider <authorization URL>]");
+  console.error(
+    "usage: bun scripts/smoke.ts --app <app origin> --content <content origin> [--key <write key> | SMOKE_KEY=<write key>] [--provider <authorization URL> | --email <address> with SMOKE_PASSWORD]"
+  );
   process.exit(2);
 }
 
@@ -95,6 +101,26 @@ if (values.provider) {
   const login = await fetch(`${app}${gallery.headers.get("location")}`, { redirect: "manual" });
   const location = login.headers.get("location") ?? "";
   check(login.status === 302 && location.startsWith(`${values.provider}?`), "sign-in sends the visitor to the provider", location || `HTTP ${login.status}`);
+}
+
+if (values.email) {
+  const form = await fetch(`${app}/auth/login`, { redirect: "manual" });
+  check(form.status === 200 && (await form.text()).includes('name="password"'), "sign-in shows the password form", `HTTP ${form.status}`);
+  const signIn = (password: string) =>
+    fetch(`${app}/auth/login`, {
+      method: "POST",
+      redirect: "manual",
+      headers: { origin: app, "content-type": "application/x-www-form-urlencoded" },
+      body: new URLSearchParams({ email: values.email!, password, return: "/settings" })
+    });
+  const session = (response: Response) => response.headers.getSetCookie().find((cookie) => /^__Host-artifacts_session=[^;]/.test(cookie))?.split(";")[0];
+  const wrong = await signIn(`${process.env.SMOKE_PASSWORD ?? ""} but wrong`);
+  check(wrong.status === 403 && !session(wrong), "a wrong password is refused", `HTTP ${wrong.status}`);
+  const right = await signIn(process.env.SMOKE_PASSWORD ?? "");
+  const cookie = session(right);
+  check(right.status === 302 && right.headers.get("location") === "/settings" && cookie, "the right password signs in", `HTTP ${right.status}`);
+  const settings = await fetch(`${app}/settings`, { headers: { cookie: cookie! }, redirect: "manual" });
+  check(settings.status === 200 && (await settings.text()).includes('action="/settings/password"'), "the session opens Settings, which offers a password change", `HTTP ${settings.status}`);
 }
 
 const deleted = await tool("delete_artifact", { artifact_id: id });

@@ -11,6 +11,7 @@ import { d1Store } from "./store/d1";
 import { R2Blobs } from "./store/r2";
 import type { Store } from "./store/store";
 import { CLOUDFLARE_NETWORK, type Network } from "./network";
+import { WASM_PASSWORDS, type PasswordHasher } from "./password_hashing";
 import { BufferedViews, DirectViews, type ViewQueue } from "./views";
 
 export type Env = {
@@ -62,6 +63,11 @@ export type Env = {
   DEVICE_LOGINS_PER_MINUTE?: string;
   DEVICE_LOGINS_LIMITER?: RateLimit;
   DEVICE_CODE_MINUTES?: string;
+  /** With password sign-in, tries a minute for one email address, whoever makes them. */
+  PASSWORD_ATTEMPTS_PER_MINUTE?: string;
+  PASSWORD_ATTEMPTS_LIMITER?: RateLimit;
+  /** What hashes passwords: the server passes Bun's argon2id, and a Worker, which has none, uses WebAssembly's. */
+  PASSWORD_HASHER?: PasswordHasher;
   TRASH_DAYS?: string;
   ANALYTICS_DAYS?: string;
   KNOWLEDGE_STALE_DAYS?: string;
@@ -108,7 +114,7 @@ export type Env = {
   MAILER?: Mailer;
 };
 
-export const LOGIN_PROVIDERS = ["clerk", "oidc", "github", "supabase"] as const;
+export const LOGIN_PROVIDERS = ["clerk", "oidc", "github", "supabase", "password"] as const;
 export type LoginProviderName = (typeof LOGIN_PROVIDERS)[number];
 export type TokenAuthMethod = "client_secret_basic" | "client_secret_post";
 
@@ -179,6 +185,8 @@ export type Config = {
   slack: SlackConfig | null;
   /** Sends notification emails; null sends none. */
   mailer: Mailer | null;
+  /** Hashes and checks passwords, for password sign-in. */
+  passwords: PasswordHasher;
 };
 
 /** The most days the team or MAX_CONNECTION_DAYS may let a connection last. */
@@ -209,7 +217,9 @@ const PROVIDER_DEFAULTS: Record<LoginProviderName, { scopes: string; tokenAuthMe
   oidc: { scopes: "openid email profile", tokenAuthMethod: "client_secret_basic" },
   github: { scopes: "read:user user:email", tokenAuthMethod: "client_secret_post" },
   // Scopes and client authentication are the project's business with each provider; String Artifacts uses neither.
-  supabase: { scopes: "", tokenAuthMethod: "client_secret_basic" }
+  supabase: { scopes: "", tokenAuthMethod: "client_secret_basic" },
+  // Password sign-in has no provider to ask for anything.
+  password: { scopes: "", tokenAuthMethod: "client_secret_basic" }
 };
 
 function optional(value: string | undefined): string | undefined {
@@ -239,10 +249,11 @@ export function isAllowedIssuerURL(value: string): boolean {
 export const TEAM = { id: "team", name: "Team" } as const;
 
 function assertAuthConfig(env: Env): AuthConfig {
-  const provider = optional(env.AUTH_PROVIDER);
-  if (!provider) throw new Error("AUTH_PROVIDER is not set: use clerk, oidc, github or supabase (docs/auth/README.md)");
+  const chosen = optional(env.AUTH_PROVIDER);
+  // Unset is password sign-in, which needs nothing outside the server's own database.
+  const provider = chosen ?? "password";
   if (!(LOGIN_PROVIDERS as readonly string[]).includes(provider)) {
-    throw new Error(`AUTH_PROVIDER is "${provider}"; use clerk, oidc, github or supabase`);
+    throw new Error(`AUTH_PROVIDER is "${provider}"; use password, clerk, oidc, github or supabase (docs/auth/README.md)`);
   }
   const name = provider as LoginProviderName;
   const defaults = PROVIDER_DEFAULTS[name];
@@ -250,7 +261,20 @@ function assertAuthConfig(env: Env): AuthConfig {
   const issuer = optional(env.AUTH_ISSUER);
   const tokenAuthMethod = optional(env.AUTH_TOKEN_AUTH_METHOD);
 
-  if (name === "github") {
+  if (name === "password") {
+    // WHY: the server checks passwords itself, so a provider's settings would silently do nothing. With AUTH_PROVIDER
+    // unset, one most likely means the provider was left out.
+    const ignored = { AUTH_ISSUER: issuer, AUTH_CLIENT_ID: env.AUTH_CLIENT_ID, AUTH_CLIENT_SECRET: env.AUTH_CLIENT_SECRET, AUTH_SCOPES: env.AUTH_SCOPES, AUTH_TOKEN_AUTH_METHOD: tokenAuthMethod };
+    for (const [setting, value] of Object.entries(ignored)) {
+      if (!optional(value)) continue;
+      throw new Error(
+        chosen
+          ? `${setting} does not apply to password sign-in, which needs no login provider; unset it`
+          : `${setting} is set but AUTH_PROVIDER is not, which means password sign-in: set AUTH_PROVIDER to your login provider, or unset ${setting}`
+      );
+    }
+    if (adminRule.claims.length) throw new Error("Password sign-in carries no claims; use domain: or emails: in AUTH_ADMIN_RULE");
+  } else if (name === "github") {
     // WHY: GitHub has no issuer or other claims, so these settings would silently do nothing.
     for (const [setting, value] of Object.entries({ AUTH_ISSUER: issuer, AUTH_TOKEN_AUTH_METHOD: tokenAuthMethod })) {
       if (value) throw new Error(`${setting} does not apply to GitHub sign-in; unset it`);
@@ -478,7 +502,9 @@ export function assertConfig(env: Env, ctx?: ExecutionContext): Config {
     uiFrameAncestors: parseFrameAncestors(env.UI_FRAME_ANCESTORS),
     renderer: renderer(env, network),
     slack: slack(env, network),
-    mailer: mailer(env, network)
+    mailer: mailer(env, network),
+    // WHY: a Worker has no argon2id of its own, and its PBKDF2 stops short of what OWASP asks (src/password_hashing.ts).
+    passwords: env.PASSWORD_HASHER ?? WASM_PASSWORDS
   };
 }
 
