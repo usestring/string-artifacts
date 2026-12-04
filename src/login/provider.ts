@@ -125,10 +125,16 @@ export function readCallback(url: URL, attempt: StoredAttempt): { code: string; 
   return { code, nonce: attempt.nonce, verifier: attempt.verifier };
 }
 
+/** What assertClientCredentials found missing. The Worker shows it to whoever tried to sign in, so it names settings, never a value. */
+export class ClientCredentialsError extends Error {}
+
 export function assertClientCredentials(config: Config): { clientID: string; clientSecret: string } {
   const { clientID, clientSecret } = config.auth;
-  if (!clientID || !clientSecret) throw new Error("AUTH_CLIENT_ID / AUTH_CLIENT_SECRET are not set; run `wrangler secret put` for each");
-  return { clientID, clientSecret };
+  if (clientID && clientSecret) return { clientID, clientSecret };
+  const missing = clientID ? "AUTH_CLIENT_SECRET" : clientSecret ? "AUTH_CLIENT_ID" : null;
+  throw new ClientCredentialsError(
+    missing ? `${missing} is not set; run \`wrangler secret put ${missing}\`` : "AUTH_CLIENT_ID and AUTH_CLIENT_SECRET are not set; run `wrangler secret put` for each"
+  );
 }
 
 export type Profile = { subject: string; email: string; emailVerified: boolean; name: string; claims: Record<string, unknown> };
