@@ -21,20 +21,24 @@ Content takes them from String Artifacts, and each applies the migrations the da
 
 ## Deploy
 
-Make an OAuth app at your sign-in provider first ([docs/auth](../auth/README.md)); a GitHub OAuth app is the
-quickest, and its callback URL can wait until you know the app's domain. Click the button. Railway asks for
-these, on String Artifacts:
+Click the button. Railway asks for `AUTH_BOOTSTRAP_ADMINS` on String Artifacts: your email address, which signs in as
+the first admin. People sign in with an email address and a password kept in the database
+([docs/auth/password.md](../auth/password.md)), and the database, the bucket and `SIGNING_KEY` are made for you.
 
-| Variable | Value |
-| --- | --- |
-| `AUTH_PROVIDER` | `github` unless you change it to `oidc` or `clerk` |
-| `AUTH_ISSUER` | empty for `github`; the issuer URL for `oidc` and `clerk` |
-| `AUTH_CLIENT_ID`, `AUTH_CLIENT_SECRET` | your OAuth app's client |
-| `AUTH_BOOTSTRAP_ADMINS` | your email address, which signs in as the first admin |
+Once it is live, give yourself a password in a shell on String Artifacts, which `railway ssh` opens (the service's
+**Copy SSH Command** in the dashboard gives the whole command). It prints the password once:
 
-The database, the bucket and `SIGNING_KEY` are made for you. Then register
-`https://<String Artifacts' domain>/auth/callback` as your OAuth app's callback, open that domain and sign in. Make
-a key for an agent on `/agents`.
+```bash
+bun src/cli.ts set-password --email you@example.com
+```
+
+Open String Artifacts' domain, sign in with that address and password, and add your team on `/admin`. Make a key for
+an agent on `/agents`.
+
+To sign in through a login provider instead ([docs/auth](../auth/README.md)), set `AUTH_PROVIDER` to `github`,
+`oidc` or `clerk` and `AUTH_ISSUER` for the last two, add the OAuth app's `AUTH_CLIENT_ID` and `AUTH_CLIENT_SECRET`
+to String Artifacts and, as references to those, to String Artifacts Content, and register
+`https://<String Artifacts' domain>/auth/callback` as the app's callback.
 
 ## Changing a setting
 

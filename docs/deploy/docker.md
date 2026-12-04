@@ -1,15 +1,29 @@
 # String Artifacts with Docker
 
 The image runs the server on its own with one command: SQLite and the files on a volume, two hosts on this
-machine, and migrations applied at start. [`deploy/compose/docker-compose.yml`](../../deploy/compose/docker-compose.yml)
-runs it with Postgres 17 and RustFS, an S3-compatible store, or with the database and file store `.env` names.
-Either way you need Docker and an OAuth client at your sign-in provider ([docs/auth](../auth/README.md)); a GitHub
-OAuth app is the quickest.
+machine, migrations applied at start, and sign-in with an email address and a password.
+[`deploy/compose/docker-compose.yml`](../../deploy/compose/docker-compose.yml) runs it with Postgres 17 and RustFS,
+an S3-compatible store, or with the database and file store `.env` names. Either way you need only Docker.
 
 ## Run
 
-Put the OAuth app's client ID and secret in your shell. `-e` with a name and no value passes that variable
-through:
+```bash
+docker run -d --name string-artifacts -p 8787:8787 -v string-artifacts:/data \
+  -e AUTH_BOOTSTRAP_ADMINS=you@example.com \
+  ghcr.io/usestring/string-artifacts
+docker exec string-artifacts bun src/cli.ts set-password --email you@example.com
+```
+
+The second command prints your password, once. Open `http://app.artifacts.localhost:8787` and sign in with that
+address and password, then add your team on `/admin` ([docs/auth/password.md](../auth/password.md)). Artifact pages
+are served from the second host, `http://content.artifacts.localhost:8787`. Browsers send every `*.localhost` name
+to this machine, so the two hosts need no DNS; if yours does not, set `APP_ORIGIN=http://localhost:8787` and
+`CONTENT_ORIGIN=http://127.0.0.1:8787` instead.
+
+### With a login provider
+
+To sign in through GitHub instead, or another provider in [docs/auth](../auth/README.md), make an OAuth app there
+and put its client ID and secret in your shell. `-e` with a name and no value passes that variable through:
 
 ```bash
 export AUTH_CLIENT_ID='your client ID' AUTH_CLIENT_SECRET='your client secret'
@@ -19,12 +33,8 @@ docker run -d --name string-artifacts -p 8787:8787 -v string-artifacts:/data \
   ghcr.io/usestring/string-artifacts
 ```
 
-Register `http://app.artifacts.localhost:8787/auth/callback` as the OAuth app's callback URL, open
-`http://app.artifacts.localhost:8787` and sign in as the address `AUTH_BOOTSTRAP_ADMINS` names. Artifact pages
-are served from the second host, `http://content.artifacts.localhost:8787`. Browsers send every
-`*.localhost` name to this machine, so the two hosts need no DNS; if yours does not, set
-`APP_ORIGIN=http://localhost:8787` and `CONTENT_ORIGIN=http://127.0.0.1:8787` instead, and register that
-callback.
+Register `http://app.artifacts.localhost:8787/auth/callback`, or the callback on the origins you set, as the OAuth
+app's callback URL, open the app and sign in as the address `AUTH_BOOTSTRAP_ADMINS` names.
 
 Make an agent and its key on `/agents`. A script that acts as you takes a personal key instead:
 
@@ -33,7 +43,8 @@ docker exec string-artifacts bun src/cli.ts mint-key --email you@example.com --s
 ```
 
 `docker logs string-artifacts` shows the first start: it makes a signing key, applies the migrations, and
-listens. Started without the sign-in settings, the container stops and names each one it needs.
+listens. Started without `AUTH_BOOTSTRAP_ADMINS` or `AUTH_ADMIN_RULE`, or with a login provider and without its
+client, the container stops and names each setting it needs.
 
 ### Defaults
 
@@ -72,10 +83,12 @@ install -m 600 .env.example .env
 ```
 
 Fill in `.env`: `SIGNING_KEY`, `POSTGRES_PASSWORD` and `S3_SECRET_ACCESS_KEY` (each `openssl rand -hex 32`),
-and the `AUTH_` settings. Then:
+and `AUTH_BOOTSTRAP_ADMINS`, or a login provider's `AUTH_` settings. Then start it, and with password sign-in give
+yourself a password:
 
 ```bash
 docker compose up -d --wait
+docker compose exec artifacts bun src/cli.ts set-password --email you@example.com
 ```
 
 Compose builds the image from this checkout as `string-artifacts:local`, starts Postgres and RustFS, then the
@@ -135,20 +148,20 @@ install that already holds artifacts starts the new store empty: move them with 
 Put a proxy that terminates TLS in front, such as Caddy or Traefik, and route both hostnames to port 8787.
 Both pass the `Host` header through, which is how the server tells the two hosts apart. Set `APP_ORIGIN` and
 `CONTENT_ORIGIN` to the two https origins and `TRUST_PROXY=true`, so the per-address rate limits see each
-client rather than the proxy, and register the new callback with your provider. Then publish port 8787 to the
+client rather than the proxy, and with a login provider register the new callback with it. Then publish port 8787 to the
 proxy only ([settings](README.md#settings)). Compose publishes it on 127.0.0.1 only; for a proxy on another
 host, set `ARTIFACTS_BIND` in `.env` to this machine's address on the proxy's network.
 
 ## Upgrade
 
-Alone, run the new version on the same volume, with the settings from [Run](#run) still in your shell:
+Alone, run the new version on the same volume, with the settings you started it with; a login provider's come from
+[With a login provider](#with-a-login-provider):
 
 ```bash
 VERSION=1.0.0  # the release tag to run
 docker pull "ghcr.io/usestring/string-artifacts:$VERSION"
 docker rm -f string-artifacts
 docker run -d --name string-artifacts -p 8787:8787 -v string-artifacts:/data \
-  -e AUTH_PROVIDER=github -e AUTH_CLIENT_ID -e AUTH_CLIENT_SECRET \
   -e AUTH_BOOTSTRAP_ADMINS=you@example.com \
   "ghcr.io/usestring/string-artifacts:$VERSION"
 ```

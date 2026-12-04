@@ -7,6 +7,13 @@ No Ingress: route both hosts to the {{ include "string-artifacts.fullname" . }} 
 WARNING: records or files are on /data without persistence.enabled, so they go when the pod does.
 {{- end }}
 
+{{- if eq (dig "auth" "provider" "password" .Values.config) "password" }}
+
+Give the first admin a password, which this prints once:
+
+  kubectl -n {{ .Release.Namespace }} exec deploy/{{ include "string-artifacts.fullname" . }} -c artifacts -- bun src/cli.ts set-password --email you@example.com
+{{- end }}
+
 Make a first API key, which this prints once:
 
   kubectl -n {{ .Release.Namespace }} exec deploy/{{ include "string-artifacts.fullname" . }} -c artifacts -- bun src/cli.ts mint-key --email you@example.com --scope write

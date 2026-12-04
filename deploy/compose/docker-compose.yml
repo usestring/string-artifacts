@@ -1,6 +1,7 @@
 # String Artifacts on one machine: the server, and by default Postgres and RustFS, an S3-compatible file store.
-# install -m 600 .env.example .env, fill it in, then: docker compose up -d. .env picks the database and the file store, with
-# no change here; docs/deploy/docker.md has the rest.
+# install -m 600 .env.example .env, fill it in, then: docker compose up -d, and give the first admin a password with
+# docker compose exec artifacts bun src/cli.ts set-password --email you@example.com. .env picks the database, the
+# file store and sign-in, with no change here; docs/deploy/docker.md has the rest.
 name: string-artifacts
 
 services:

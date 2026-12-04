@@ -17,10 +17,12 @@ records = "sqlite:///var/lib/string-artifacts/artifacts.db"
 files = "file:///var/lib/string-artifacts/blobs"
 
 [auth]
-# docs/auth/README.md: the provider, its client, and who is an admin.
-provider = "oidc"
-issuer = "https://login.example.com"
-client_id = "string-artifacts"
+# docs/auth/README.md: how people sign in, and who is an admin. With no provider, people sign in with an email address
+# and a password kept in the database; `bun src/cli.ts set-password` gives the first admin theirs (docs/auth/password.md).
+# A login provider instead, with its client, whose secret goes in AUTH_CLIENT_SECRET:
+# provider = "oidc"
+# issuer = "https://login.example.com"
+# client_id = "string-artifacts"
 # Or your own Supabase project, with no client (docs/auth/supabase.md):
 # provider = "supabase"
 # issuer = "https://<project ref>.supabase.co/auth/v1"
@@ -72,8 +74,8 @@ days = 30
 
 [rate_limits]
 # Calls a minute: writes and reads per API key, sign-ins, abuse reports, OAuth client registrations and publishes with no
-# key per client address, a page's saved-state writes and reads per artifact, and device logins started and codes tried
-# per person and address.
+# key per client address, a page's saved-state writes and reads per artifact, device logins started and codes tried
+# per person and address, and password tries per email address.
 # key_writes_per_minute = 60
 # key_reads_per_minute = 600
 # sign_ins_per_minute = 30
@@ -83,6 +85,7 @@ days = 30
 # oauth_registrations_per_minute = 10
 # device_logins_per_minute = 10
 # keyless_publishes_per_minute = 5
+# password_attempts_per_minute = 10
 
 [keyless]
 # Publishing with no key: a page a signed-in person claims within 24 hours, or the purge job removes. Off unless true.

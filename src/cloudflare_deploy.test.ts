@@ -81,7 +81,8 @@ test("the template serves only the two hostnames its deploy adds, over a databas
 });
 
 test("the button asks for each secret with no default, and describes every setting it asks for", () => {
-  expect(secrets).toEqual([["SIGNING_KEY", ""], ["AUTH_CLIENT_ID", ""], ["AUTH_CLIENT_SECRET", ""]]);
+  // Password sign-in, the default, needs no OAuth client, so the button asks for none.
+  expect(secrets).toEqual([["SIGNING_KEY", ""]]);
   const asked = [...Object.keys(wrangler.vars), ...secrets.map(([name]) => name), "DB", "BLOBS", "BROWSER"];
   expect(secrets.filter(([name]) => name in wrangler.vars)).toEqual([]);
   expect(Object.keys(pkg.cloudflare.bindings).sort()).toEqual(asked.sort());

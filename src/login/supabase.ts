@@ -1,6 +1,6 @@
 import type { Config } from "../config";
 import { getBase64Decoded } from "../crypto_helpers";
-import { escapeHTML, layout } from "../html";
+import { escapeHTML } from "../html";
 import { SIGNING_ALGORITHMS, TokenRejected, verifySignedToken } from "../id_token";
 import { EMAIL } from "./admin_rule";
 import {
@@ -9,6 +9,7 @@ import {
   COULD_NOT_VERIFY,
   identityFrom,
   newLoginAttempt,
+  providerPage as page,
   readLoginAttempt,
   redirectToProvider,
   refuse,
@@ -92,12 +93,6 @@ function nameOf(metadata: unknown): string {
   const { full_name, name } = (typeof metadata === "object" && metadata !== null ? metadata : {}) as { full_name?: unknown; name?: unknown };
   const value = typeof full_name === "string" && full_name ? full_name : name;
   return typeof value === "string" ? value.slice(0, 200) : "";
-}
-
-function page(title: string, body: string, status: number, cookies: string[] = [], head?: string): Response {
-  const headers = new Headers({ "content-type": "text/html; charset=utf-8", "cache-control": "private, no-store" });
-  for (const value of cookies) headers.append("set-cookie", value);
-  return new Response(layout({ title, caller: null, body: `<main class="centered">\n<img class="mark" src="/brand/string-mark.svg" alt="" width="64" height="64">\n${body}\n</main>`, showSignIn: false, head }), { status, headers });
 }
 
 /**

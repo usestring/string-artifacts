@@ -15,3 +15,6 @@ files = "file:///data/blobs"
 [server]
 # Run alone, the image has no separate step to migrate in.
 migrate_on_start = true
+
+# Sign-in sets no provider here, so people sign in with a password kept in the database (docs/auth/password.md):
+# name the first admin in AUTH_BOOTSTRAP_ADMINS, then give them a password with `bun src/cli.ts set-password`.

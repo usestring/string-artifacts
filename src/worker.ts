@@ -6,8 +6,9 @@ import { assertConfig, OriginsError, type Config, type Env } from "./config";
 import { handleContent } from "./content";
 import { HTTPError } from "./errors";
 import { runJobs } from "./jobs";
+import { passwordLinkPage, submitPasswordLink } from "./login/password";
 import { ClientCredentialsError } from "./login/provider";
-import { finishLogin, logout, startLogin, submitLogin } from "./login/session";
+import { finishLogin, logout, signInSubmitted, startLogin, submitLogin, type LoginOutcome } from "./login/session";
 import { llmsTxt } from "./llms_txt";
 import { handleMCP } from "./mcp";
 import { authorizeDecision, authorizePage, FORM_TARGET_HEADER } from "./oauth/authorize";
@@ -49,6 +50,9 @@ function acceptsHTML(accept: string | null): boolean {
     return type === "text/html" && (quality === undefined || Number(quality.slice(2)) > 0);
   });
 }
+
+/** A sign-in's answer: where it goes on to, or the page that says why it was refused. */
+const outcomeResponse = (outcome: LoginOutcome) => ("response" in outcome ? outcome.response : signInRefusedPage(outcome.refusal, outcome.returnPath));
 
 /**
  * `/<key>/mcp`, for MCP clients that can only be given a URL, such as claude.ai custom connectors.
@@ -178,19 +182,27 @@ async function handleApp(config: Config, request: Request, url: URL, ctx: Execut
   }
   if (path === "/auth/login" && request.method === "GET") return startLogin(config, url);
   if (path === "/auth/login" && request.method === "POST") {
-    // WHY: a post can have the login provider email someone, so it spends the callback's budget per network.
+    // WHY: a post can have the login provider email someone, or check a password, so it spends the callback's budget per network.
     if (!(await config.rateLimits.sign_ins.limit(await addressHash(config, request)))) {
       return errorPage(null, 429, "Too many sign-in attempts from your network; wait a minute and try again");
     }
-    return submitLogin(config, request);
+    return outcomeResponse(await submitLogin(config, request));
   }
   if (path === "/auth/callback" && request.method === "GET") {
     // WHY: the callback is the step that calls the login provider and writes a session; starting a sign-in costs nothing.
     if (!(await config.rateLimits.sign_ins.limit(await addressHash(config, request)))) {
       return errorPage(null, 429, "Too many sign-in attempts from your network; wait a minute and try again");
     }
-    const outcome = await finishLogin(config, request, url);
-    return "response" in outcome ? outcome.response : signInRefusedPage(outcome.refusal, outcome.returnPath);
+    return outcomeResponse(await finishLogin(config, request, url));
+  }
+  const passwordLink = path.match(/^\/auth\/password\/([\w-]+)$/);
+  if (passwordLink && request.method === "GET") return passwordLinkPage(config, passwordLink[1]);
+  if (passwordLink && request.method === "POST") {
+    // WHY: choosing the password writes a session, as the callback does.
+    if (!(await config.rateLimits.sign_ins.limit(await addressHash(config, request)))) {
+      return errorPage(null, 429, "Too many sign-in attempts from your network; wait a minute and try again");
+    }
+    return outcomeResponse(await signInSubmitted(config, request, await submitPasswordLink(config, request, passwordLink[1])));
   }
   if (path === "/auth/logout" && request.method === "POST") return logout(config, request);
 

@@ -26,6 +26,8 @@ data "aws_availability_zones" "available" {
 
 locals {
   zones = slice(data.aws_availability_zones.available.names, 0, 2)
+  # WHY: password sign-in has no client, and a secret store refuses an empty value, so the secret goes only when set.
+  client_secret = nonsensitive(var.auth_client_secret == "") ? {} : { AUTH_CLIENT_SECRET = var.auth_client_secret }
 }
 
 resource "aws_vpc" "this" {
@@ -139,7 +141,7 @@ module "runtime" {
   assign_public_ip         = true
   certificate_arn          = aws_acm_certificate_validation.this.certificate_arn
   settings                 = merge(var.settings, module.files.settings)
-  secrets                  = merge(module.records.secrets, module.files.secrets, { AUTH_CLIENT_SECRET = var.auth_client_secret })
+  secrets                  = merge(module.records.secrets, module.files.secrets, local.client_secret)
 }
 
 resource "aws_route53_record" "host" {

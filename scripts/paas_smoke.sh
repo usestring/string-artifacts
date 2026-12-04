@@ -32,8 +32,10 @@ for platform in render railway; do
   bun scripts/paas_templates.ts mirror "$platform" "$work/$project" --image "$image" --app-port "$app_port" --content-port "$content_port"
   compose up -d --no-build --wait --wait-timeout 180 || { compose logs; exit 1; }
   key="$(compose exec -T app bun src/cli.ts mint-key --email smoke@example.com --scope write)"
-  SMOKE_KEY="$key" bun scripts/smoke.ts --app "http://app.artifacts.localhost:$app_port" --content "http://content.artifacts.localhost:$content_port" \
-    --provider https://github.com/login/oauth/authorize || { compose logs; exit 1; }
+  # The first admin's password, as docs/deploy/render.md and railway.md give it, from the app service's shell.
+  password="$(compose exec -T app bun src/cli.ts set-password --email smoke@example.com </dev/null)"
+  SMOKE_KEY="$key" SMOKE_PASSWORD="$password" bun scripts/smoke.ts --app "http://app.artifacts.localhost:$app_port" \
+    --content "http://content.artifacts.localhost:$content_port" --email smoke@example.com || { compose logs; exit 1; }
   # The content host serves artifact pages and nothing of the app's.
   status="$(curl -s -o /dev/null -w '%{http_code}' "http://content.artifacts.localhost:$content_port/")"
   [ "$status" = 404 ] || { echo "the content host answered / with $status, not 404" >&2; exit 1; }

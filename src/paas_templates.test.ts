@@ -24,9 +24,6 @@ const standIns: StandIns = {
   connectionString: (database) => `postgresql://${database.user}:password@${database.name}.internal/${database.databaseName}`,
   bucket: (name) => ({ BUCKET: `${name}-abc123`, ENDPOINT: "https://storage.example", REGION: "auto", ACCESS_KEY_ID: "access", SECRET_ACCESS_KEY: "secret" }),
   answers: {
-    AUTH_PROVIDER: "github",
-    AUTH_CLIENT_ID: "client",
-    AUTH_CLIENT_SECRET: "client-secret",
     AUTH_BOOTSTRAP_ADMINS: "admin@example.com",
     BLOBS_URL: "s3://files?endpoint=https://account.r2.cloudflarestorage.com&region=auto",
     S3_ACCESS_KEY_ID: "access",
@@ -64,7 +61,8 @@ for (const platform of ["render", "railway"] as const) {
           STORE: store,
           FILES: openBlobs(settings.require("BLOBS_URL"), settings.s3Credentials())
         });
-        expect(config.auth.provider).toBe("github");
+        // Neither template sets a login provider, so people sign in with a password.
+        expect(config.auth.provider).toBe("password");
         await store.close();
       }
     });
@@ -95,21 +93,22 @@ for (const platform of ["render", "railway"] as const) {
   });
 }
 
-test("Render asks only for the bucket and sign-in, and generates the signing key", () => {
+test("Render asks only for the bucket and the first admin, who signs in with a password, and generates the signing key", () => {
   const app = readBlueprint().services.find((service) => service.name === SERVERS.render.app)!;
   const prompted = app.envVars!.filter((variable) => variable.sync === false).map((variable) => variable.key);
-  expect(prompted.sort()).toEqual(["AUTH_BOOTSTRAP_ADMINS", "AUTH_CLIENT_ID", "AUTH_CLIENT_SECRET", "AUTH_PROVIDER", "BLOBS_URL", "S3_ACCESS_KEY_ID", "S3_SECRET_ACCESS_KEY"]);
+  expect(prompted.sort()).toEqual(["AUTH_BOOTSTRAP_ADMINS", "BLOBS_URL", "S3_ACCESS_KEY_ID", "S3_SECRET_ACCESS_KEY"]);
   expect(app.envVars!.find((variable) => variable.key === "SIGNING_KEY")).toEqual({ key: "SIGNING_KEY", generateValue: true });
   expect(environments.render.get(SERVERS.render.app)!.PORT).toBe(RENDER_PORT);
 });
 
-test("Railway asks only for the sign-in client and the first admin, and makes the database, bucket and key", () => {
+test("Railway asks only for the first admin, who signs in with a password, and makes the database, bucket and key", () => {
   const services = Object.values(readRailwayTemplate().services);
   const asked = services.flatMap((service) =>
     Object.entries(service.variables ?? {}).flatMap(([name, variable]) => (variable.defaultValue === undefined ? [`${service.name}.${name}`] : []))
   );
-  expect(asked.sort()).toEqual(["String Artifacts.AUTH_BOOTSTRAP_ADMINS", "String Artifacts.AUTH_CLIENT_ID", "String Artifacts.AUTH_CLIENT_SECRET"]);
+  expect(asked.sort()).toEqual(["String Artifacts.AUTH_BOOTSTRAP_ADMINS"]);
   const app = readRailwayTemplate().services["string-artifacts"];
+  expect(app.variables!.AUTH_PROVIDER.defaultValue).toBe("password");
   expect(app.variables!.SIGNING_KEY.defaultValue).toStartWith("${{secret(");
   expect(environments.railway.get(SERVERS.railway.app)!.STORE_URL).toBe(environments.railway.get("Postgres")!.DATABASE_URL);
   expect(environments.railway.get(SERVERS.railway.app)!.BLOBS_URL).toBe("s3://Files-abc123?endpoint=https://storage.example&region=auto&path_style=false");

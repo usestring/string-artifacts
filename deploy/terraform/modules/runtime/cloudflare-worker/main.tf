@@ -19,6 +19,10 @@ module "settings" {
 }
 
 locals {
+  # WHY: the bundle imports each WebAssembly module it holds, such as the password hasher's, by its file name, and a
+  # Worker cannot compile WebAssembly at run time, so each goes up as a module of its own beside the script.
+  bundle     = dirname(var.script_file)
+  wasm_files = sort(tolist(fileset(local.bundle, "*.wasm")))
   # WHY: one object shape for every binding type, so the list has a single element type.
   binding = { id = null, bucket_name = null, jurisdiction = null, text = null, namespace_id = null, simple = null }
   bindings = concat(
@@ -42,6 +46,7 @@ resource "cloudflare_workers_script" "this" {
   main_module        = basename(var.script_file)
   content_file       = var.script_file
   content_sha256     = filesha256(var.script_file)
+  files              = { for name in local.wasm_files : name => { content_file = "${local.bundle}/${name}", content_type = "application/wasm" } }
   compatibility_date = var.compatibility_date
   bindings           = local.bindings
   assets             = { directory = var.assets_directory }

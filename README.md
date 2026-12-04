@@ -54,20 +54,23 @@ as narrowly or as widely as its owner chooses. It runs on Cloudflare, on Supabas
 
 ## 🚀 Quickstart
 
-You need Docker and an OAuth app. A GitHub OAuth app is the quickest ([other providers](docs/auth/README.md)).
-Set its callback URL to `http://app.artifacts.localhost:8787/auth/callback`, then:
+You need Docker. Start the server, naming yourself as the first admin, then give yourself a password:
 
 ```bash
-export AUTH_CLIENT_ID='your client ID' AUTH_CLIENT_SECRET='your client secret'
 docker run -d --name string-artifacts -p 8787:8787 -v string-artifacts:/data \
-  -e AUTH_PROVIDER=github -e AUTH_CLIENT_ID -e AUTH_CLIENT_SECRET \
   -e AUTH_BOOTSTRAP_ADMINS=you@example.com \
   ghcr.io/usestring/string-artifacts
+docker exec string-artifacts bun src/cli.ts set-password --email you@example.com
 ```
 
-Open `http://app.artifacts.localhost:8787` and sign in as `you@example.com`. Pages are served from the second host,
+The second command prints your password, once. Open `http://app.artifacts.localhost:8787` and sign in as
+`you@example.com` with it, then add your team on `/admin`, where each person gets a link to choose their own
+password ([password sign-in](docs/auth/password.md)). Pages are served from the second host,
 `http://content.artifacts.localhost:8787`. Browsers send every `*.localhost` name to this machine, so neither needs
 DNS. The volume holds the SQLite database, the files and the signing key, and migrations run at start.
+
+To sign in through GitHub, Google, Okta or another provider instead, set `AUTH_PROVIDER` and its OAuth app's client
+([sign-in](docs/auth/README.md), [Docker](docs/deploy/docker.md#with-a-login-provider)).
 
 Make an agent and its key on `/agents`, or mint a personal key from the shell:
 
@@ -76,7 +79,7 @@ docker exec string-artifacts bun src/cli.ts mint-key --email you@example.com --s
 ```
 
 > [!TIP]
-> No OAuth app yet? Clone the repo and run `bun install && bun run preview` for the real server on sample data at
+> To look around first, clone the repo and run `bun install && bun run preview` for the real server on sample data at
 > `http://localhost:8787`, with a stand-in sign-in provider.
 
 ## 🤖 Connect an agent
@@ -100,8 +103,8 @@ the [`artifacts` CLI](sdks/go/cmd/artifacts/README.md) and the [SDKs](sdks/READM
 
 ## 🧱 Pick a backend engine
 
-The engine is where records and files live. Sign-in is a separate setting, so any engine works with any provider
-([how to choose](docs/deploy/README.md#choosing-an-engine-and-sign-in)).
+The engine is where records and files live. Sign-in is a separate setting, a password by default or a login provider,
+so any engine works with any of them ([how to choose](docs/deploy/README.md#choosing-an-engine-and-sign-in)).
 
 | | Engine | Records and files | Start with |
 | --- | --- | --- | --- |
@@ -162,7 +165,7 @@ vulnerabilities privately as [`SECURITY.md`](SECURITY.md) describes, never in a 
 | Agents, MCP, OAuth, device login, REST API | [docs/agents.md](docs/agents.md) · [building on it](docs/agent-builders.md) |
 | Comments, events, review | [docs/collaboration.md](docs/collaboration.md) · [webhooks](docs/webhooks.md) |
 | Saved state and data files | [docs/state.md](docs/state.md) |
-| Sign-in: Clerk, GitHub, Supabase, any OpenID Connect provider | [docs/auth](docs/auth/README.md) |
+| Sign-in: a password, the default, or Clerk, GitHub, Supabase, any OpenID Connect provider | [docs/auth](docs/auth/README.md) |
 | Deploying, settings, upgrades | [docs/deploy](docs/deploy/README.md) |
 | Operations: caching, analytics, backups, abuse controls | [docs/operations.md](docs/operations.md) |
 | Security model | [docs/security-model.md](docs/security-model.md) |

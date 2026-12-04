@@ -48,6 +48,11 @@ resource "google_project_service" "this" {
   disable_on_destroy = false
 }
 
+locals {
+  # WHY: password sign-in has no client, and a secret store refuses an empty value, so the secret goes only when set.
+  client_secret = nonsensitive(var.auth_client_secret == "") ? {} : { AUTH_CLIENT_SECRET = var.auth_client_secret }
+}
+
 module "records" {
   source = "../../modules/records/neon"
 
@@ -70,7 +75,7 @@ module "runtime" {
   app_host     = var.app_host
   content_host = var.content_host
   settings     = merge(var.settings, module.files.settings)
-  secrets      = merge(module.records.secrets, module.files.secrets, { AUTH_CLIENT_SECRET = var.auth_client_secret })
+  secrets      = merge(module.records.secrets, module.files.secrets, local.client_secret)
 
   depends_on = [google_project_service.this]
 }

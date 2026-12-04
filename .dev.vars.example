@@ -1,5 +1,4 @@
 # The Worker's secrets, which the Deploy to Cloudflare button asks for. They stay empty here so no deploy can keep a
 # default. From a clone, set each with `bunx wrangler secret put <NAME>`; copy this file to .dev.vars for wrangler dev.
+# Password sign-in needs no others; a login provider also needs its client's AUTH_CLIENT_ID and AUTH_CLIENT_SECRET.
 SIGNING_KEY=
-AUTH_CLIENT_ID=
-AUTH_CLIENT_SECRET=

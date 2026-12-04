@@ -133,8 +133,8 @@ Public links are what turns hosting into a phishing or malware host or a secret 
 - **Rate limits** (`src/rate_limit.ts`). A call over a limit is a 429 (REST adds `retry-after: 60`;
   MCP returns an `isError` result). Per key, write tools (publish, settings, delete) and read tools
   count separately, on MCP and REST together; a delegated key's calls share its bucket whoever they
-  act for. Sign-ins (each `/auth/callback`, the step that calls the login provider) and abuse reports count per
-  client address, which is `CF-Connecting-IP` and is stored only as an HMAC under `SIGNING_KEY`; a self-hosted
+  act for. Sign-ins (each `/auth/callback`, the step that calls the login provider, and each post of a password
+  or set-password form) and abuse reports count per client address, which is `CF-Connecting-IP` and is stored only as an HMAC under `SIGNING_KEY`; a self-hosted
   server sets that header from the connection, or with `TRUST_PROXY` from the last `X-Forwarded-For` value. A
   page's saved-state calls count per artifact, all its viewers together ([Saved state](state.md#saved-state)). On
   Cloudflare each limit is a Rate Limiting binding (`ratelimits` in `wrangler.jsonc`, whose
@@ -152,6 +152,7 @@ Public links are what turns hosting into a phishing or malware host or a secret 
   | OAuth client registrations per address | 10 | `OAUTH_REGISTRATIONS_LIMITER` | `OAUTH_REGISTRATIONS_PER_MINUTE` |
   | Device logins started per address, and codes tried per person and per address | 10 | `DEVICE_LOGINS_LIMITER`, bound in neither Wrangler file | `DEVICE_LOGINS_PER_MINUTE` |
   | Publishes with no key per network | 5 | `KEYLESS_PUBLISHES_LIMITER`, bound in neither Wrangler file | `KEYLESS_PUBLISHES_PER_MINUTE` |
+  | Password tries per email address, signing in and changing one ([password sign-in](auth/password.md#limits)) | 10 | `PASSWORD_ATTEMPTS_LIMITER`, bound in neither Wrangler file | `PASSWORD_ATTEMPTS_PER_MINUTE` |
 
 - **Quotas** (`src/quotas.ts`). A publish past a quota is a 413 naming it. The team's usage
   is counted at each publish, across all of its projects, from every artifact whose files are still
@@ -385,7 +386,7 @@ something else), `comments` (the live threads and their replies, threads first),
 saved documents: its shared collections, and the own areas of the team's members, `owner_id` null
 for a shared one; anyone else's own area is theirs alone and stays behind), with `include_events` the
 `events` from `since` on (at most 50,000, oldest first; `events_window.truncated` says when there were
-more), `skipped` and `counts`.
+more), `skipped` and `counts`. Keys, sessions and passwords stay behind, with the other secrets.
 
 ### Importing the team
 

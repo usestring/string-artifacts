@@ -21,15 +21,17 @@
   // Browser Run, which renders each version's thumbnail for the gallery and link previews; nothing to create.
   "browser": { "binding": "BROWSER" },
   // APP_ORIGIN and CONTENT_ORIGIN are your two hostnames, such as https://artifacts.example.com and
-  // https://artifacts-content.example.com. SIGNING_KEY, AUTH_CLIENT_ID and AUTH_CLIENT_SECRET are secrets
-  // (.dev.vars.example); docs/auth/README.md has every AUTH_ setting. TRASH_DAYS may be set here; deleted artifacts
-  // stay in the trash 30 days without it. ANALYTICS_DAYS keeps views 90 days without it, and KNOWLEDGE_STALE_DAYS
-  // flags an entry stale after 90 days unverified.
+  // https://artifacts-content.example.com. People sign in with a password, kept in D1; the admin rule names the first
+  // admin, whose password `set-password --sql` sets (docs/deploy/cloudflare.md). For a login provider instead, set
+  // AUTH_PROVIDER and AUTH_ISSUER, and its client's AUTH_CLIENT_ID and AUTH_CLIENT_SECRET as secrets beside
+  // SIGNING_KEY (.dev.vars.example); docs/auth/README.md has every AUTH_ setting. TRASH_DAYS may be set here; deleted
+  // artifacts stay in the trash 30 days without it. ANALYTICS_DAYS keeps views 90 days without it, and
+  // KNOWLEDGE_STALE_DAYS flags an entry stale after 90 days unverified.
   "vars": {
     "APP_ORIGIN": "",
     "CONTENT_ORIGIN": "",
-    "AUTH_PROVIDER": "oidc",
-    "AUTH_ISSUER": "https://login.example.com",
+    "AUTH_PROVIDER": "password",
+    "AUTH_ISSUER": "",
     "AUTH_ADMIN_RULE": "domain:example.com"
   },
   // Per-minute rate limits. Bindings that share a namespace_id share counters, even across Workers, so each must be

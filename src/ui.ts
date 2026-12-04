@@ -228,6 +228,20 @@ import {
   type OrganizationSummary
 } from "./organizations";
 import {
+  addPasswordSignIn,
+  changePassword,
+  listPasswords,
+  MIN_PASSWORD,
+  PASSWORD_HINT,
+  passwordsEnabled,
+  PASSWORDS_MIGRATION,
+  removePasswordSignIn,
+  resetPassword,
+  SET_PASSWORD_LINK_DAYS,
+  type IssuedLink,
+  type PasswordListing
+} from "./passwords";
+import {
   createAgent,
   disableAgent,
   disableAgents,
@@ -2567,6 +2581,42 @@ ${invite}</div>
 
 const memberEmails = (members: Member[]) => `<datalist id="org-members">${members.map((member) => `<option value="${escapeHTML(member.principal.email ?? "")}">`).join("")}</datalist>`;
 
+/** A set-password link an admin just made: shown this once, to send the person another way. */
+const issuedPanel = (issued: IssuedLink) => `<div class="panel fresh"><h2>Send ${escapeHTML(issued.email)} this link now</h2>
+<p class="muted">It is shown only once. Whoever opens it chooses this person's password and signs in, once, until ${clock(issued.expiresAt)}.</p>
+<input class="secret" readonly value="${escapeHTML(issued.url)}" aria-label="Set-password link"></div>`;
+
+/** Someone with password sign-in, with where their password stands and, for anyone but the admin, Reset and Remove. */
+function passwordRow(caller: Caller, row: PasswordListing, now: string): string {
+  const id = escapeHTML(row.principal_id);
+  const who = `${escapeHTML(row.email)}${row.name && row.name !== row.email ? `<br><span class="small muted">${escapeHTML(row.name)}</span>` : ""}${row.disabled_at ? ' <span class="muted small">disabled</span>' : ""}`;
+  const state = row.set_at
+    ? `Set ${relativeTime(row.set_at)}`
+    : row.link_expires_at && row.link_expires_at > now
+      ? `Not chosen yet; the link works until ${clock(row.link_expires_at)}`
+      : "Not chosen; the link expired";
+  const actions =
+    row.principal_id === caller.principal.id
+      ? `<span class="small muted">Change yours on <a href="/settings#password">Settings</a></span>`
+      : `<details class="menu"><summary class="button">Reset</summary><div class="confirm"><p class="small">Their password stops working and their sessions end. You get a new link to send them.</p>
+<form method="post" action="/admin/passwords/${id}/reset"><button class="primary" type="submit">Reset password</button></form></div></details>
+<details class="menu"><summary class="button danger">Remove</summary><div class="confirm"><p class="small">They can no longer sign in, and their sessions end. Their pages and keys stay until you disable them.</p>
+<form method="post" action="/admin/passwords/${id}/remove"><button class="solid-danger" type="submit">Remove password sign-in</button></form></div></details>`;
+  return `<tr><td>${who}</td><td data-label="Password">${state}</td><td class="end">${actions}</td></tr>`;
+}
+
+/** Who signs in with a password, for the admin rule's admins, with a form to add someone. */
+async function passwordsSection(config: Config, caller: Caller): Promise<string> {
+  if (!(await passwordsEnabled(config.store))) return waitingFor("Password sign-in", PASSWORDS_MIGRATION);
+  const now = new Date().toISOString();
+  const listed = await listPasswords(config.store);
+  const rows = listed.length ? listed.map((row) => passwordRow(caller, row, now)).join("") : `<tr><td colspan="3" class="none">Nobody signs in with a password yet.</td></tr>`;
+  return `<section class="block" id="passwords"><div class="block-head"><div><h2>Password sign-in</h2>
+<p class="section-note">Adding someone or resetting a password gives you a link to send them. With it they choose their password within ${dayCount(SET_PASSWORD_LINK_DAYS)}.</p></div>
+<form class="inline" method="post" action="/admin/passwords"><input type="email" name="email" required maxlength="254" placeholder="Email address" aria-label="Email address"><button class="primary" type="submit">Add person</button></form></div>
+<div class="table-wrap"><table class="stack"><thead><tr><th>Person</th><th>Password</th><th class="end"></th></tr></thead><tbody>${rows}</tbody></table></div></section>`;
+}
+
 function foldersSection(projects: OrganizationProject[]): string {
   const folderRows = projects.length
     ? projects
@@ -2650,7 +2700,8 @@ const TEAM_SECTIONS: Record<TeamTab, TeamSection> = {
     const inside = new Set(members.map((member) => member.principal.id));
     const outside = users.filter((user) => !inside.has(user.id));
     const note = `<p class="section-note">Admins are ${escapeHTML(describeAdminRule(config.auth))}. Disabling someone also disables their agents for good.</p>`;
-    if (outside.length === 0) return `${membersBlock}\n${note}`;
+    const passwords = config.auth.provider === "password" ? `\n${await passwordsSection(config, caller)}` : "";
+    if (outside.length === 0) return `${membersBlock}\n${note}${passwords}`;
     const outsideRows = outside
       .map(
         (user) => `<tr><td>${escapeHTML(user.email)}</td><td data-label="Name">${escapeHTML(user.name)}</td><td data-label="Joined">${relativeTime(user.created_at)}</td>
@@ -2660,7 +2711,7 @@ const TEAM_SECTIONS: Record<TeamTab, TeamSection> = {
     return `${membersBlock}
 <section class="block"><div class="block-head"><div><h2>Not in the team</h2>
 ${note}</div></div>
-<div class="table-wrap"><table class="stack"><thead><tr><th>Email</th><th>Name</th><th>Joined</th><th class="end"></th></tr></thead><tbody>${outsideRows}</tbody></table></div></section>`;
+<div class="table-wrap"><table class="stack"><thead><tr><th>Email</th><th>Name</th><th>Joined</th><th class="end"></th></tr></thead><tbody>${outsideRows}</tbody></table></div></section>${passwords}`;
   },
   async folders(config, caller, team) {
     return team ? foldersSection(await projectsOf(config, team)) : waitingFor("Folders", MEMBERS_MIGRATION);
@@ -2695,14 +2746,18 @@ ${agentsSection(users, agents)}`;
   }
 };
 
-/** /admin and its tabs: the team's members, folders, keys, pages and analytics, for its admins, and the instance's accounts for the admin rule's. */
-async function teamAdminPage(config: Config, caller: Caller, tab: TeamTab, url: URL, created?: CreatedKey): Promise<Response> {
+/**
+ * /admin and its tabs: the team's members, folders, keys, pages and analytics, for its admins, and the instance's
+ * accounts for the admin rule's. `issued` is a set-password link the form that led here made.
+ */
+async function teamAdminPage(config: Config, caller: Caller, tab: TeamTab, url: URL, created?: CreatedKey, issued?: IssuedLink): Promise<Response> {
   // WHY: an admin role a grant on the team gives counts here as it does in every admin tool.
   const byGrant = async () => accessTo(caller, { type: "org", id: TEAM.id }, await heldGrants(config, caller))?.role === "admin";
   if (!caller.organizationAdmin && !caller.isAdmin && !(await byGrant())) throw notFound();
   const team = (await recordsMembers(config.store)) ? await authorizeOrganization(config, caller, "members", TEAM.id, "Opening the team's admin page") : null;
   const body = `<main>
 ${adminHead(tab)}
+${issued ? issuedPanel(issued) : ""}
 ${await TEAM_SECTIONS[tab](config, caller, team, url, created)}
 </main>`;
   return htmlResponse(layout({ title: "Admin", caller, body, active: "admin" }));
@@ -2882,8 +2937,24 @@ const NOTIFICATION_LABELS: Record<NotificationKind, string> = {
   expiring: "Shares about to expire"
 };
 
-/** How the signed-in person hears about each kind of notification, among the ways this server reaches people. */
-async function settingsPage(config: Config, caller: Caller): Promise<Response> {
+/** With password sign-in, the form that changes the person's own password, and a note once it has. */
+function passwordSettings(config: Config, caller: Caller, url: URL): string {
+  if (config.auth.provider !== "password") return "";
+  const field = (name: string, label: string, autocomplete: string, minimum: boolean) =>
+    `<label>${label} <input type="password" name="${name}" required${minimum ? ` minlength="${MIN_PASSWORD}"` : ""} autocomplete="${autocomplete}"></label>`;
+  return `<section class="block" id="password"><div class="block-head"><div><h2>Password</h2>
+<p class="section-note">${url.searchParams.get("password") === "changed" ? "Changed. You are still signed in here, and signed out everywhere else." : "Changing it signs you out everywhere else."}</p></div></div>
+<form class="stacked" method="post" action="/settings/password">
+<input type="email" name="email" value="${escapeHTML(caller.principal.email ?? "")}" autocomplete="username" hidden>
+${field("current", "Current password", "current-password", false)}
+${field("password", "New password", "new-password", true)}
+${field("repeat", "Repeat the new password", "new-password", true)}
+<p class="muted small">${escapeHTML(PASSWORD_HINT)}</p>
+<p><button class="primary" type="submit">Change password</button></p></form></section>`;
+}
+
+/** How the signed-in person hears about each kind of notification, among the ways this server reaches people, and their password. */
+async function settingsPage(config: Config, caller: Caller, url: URL): Promise<Response> {
   const channels = channelsOf(config);
   const section = (note: string, form = "") =>
     `<section class="block"><div class="block-head"><div><h2>Notifications</h2>${note ? `<p class="section-note">${note}</p>` : ""}</div></div>${form}</section>`;
@@ -2914,6 +2985,7 @@ async function settingsPage(config: Config, caller: Caller): Promise<Response> {
   const body = `<main class="narrow">
 <div class="page-head"><div><h1>Settings</h1></div></div>
 ${notifications}
+${passwordSettings(config, caller, url)}
 </main>`;
   return htmlResponse(layout({ title: "Settings", caller, body, active: "settings" }));
 }
@@ -3080,7 +3152,7 @@ export async function handlePage(config: Config, caller: Caller | null, request:
     if (path === "/admin/audit") return auditPage(config, caller, url);
     if (path === "/admin/audit.csv") return auditDownload(config, caller, url);
     if (path === "/admin/webhooks") return webhooksPage(config, caller, {});
-    if (path === "/settings") return settingsPage(config, caller);
+    if (path === "/settings") return settingsPage(config, caller, url);
     const reviewMatch = path.match(/^\/reviews\/([\w-]+)$/);
     if (reviewMatch) return reviewPage(config, caller, reviewMatch[1]);
     const folderWebhooks = path.match(/^\/projects\/([\w-]+)\/webhooks$/);
@@ -3096,6 +3168,10 @@ export async function handlePage(config: Config, caller: Caller | null, request:
     const chosen = NOTIFICATION_KINDS.filter((kind) => form.has(kind)).map((kind) => [kind, String(form.get(kind))]);
     await updateNotificationSettings(config, caller, parseNotificationSettings(Object.fromEntries(chosen)));
     return seeOther("/settings");
+  }
+  if (path === "/settings/password") {
+    await changePassword(config, caller, request, { current: String(form.get("current") ?? ""), password: String(form.get("password") ?? ""), repeat: String(form.get("repeat") ?? "") });
+    return seeOther("/settings?password=changed#password");
   }
   const settingsMatch = path.match(/^\/a\/([\w-]+)\/settings$/);
   if (settingsMatch) {
@@ -3406,6 +3482,14 @@ export async function handlePage(config: Config, caller: Caller | null, request:
 
   if (!caller.isAdmin) throw notFound();
   const now = new Date().toISOString();
+  // A link these make is shown on the page they answer with, once, since nothing keeps it.
+  if (path === "/admin/passwords") return teamAdminPage(config, caller, "team", url, undefined, await addPasswordSignIn(config, caller, String(form.get("email") ?? "")));
+  const passwordMatch = path.match(/^\/admin\/passwords\/([\w-]+)\/(reset|remove)$/);
+  if (passwordMatch) {
+    if (passwordMatch[2] === "reset") return teamAdminPage(config, caller, "team", url, undefined, await resetPassword(config, caller, passwordMatch[1]));
+    await removePasswordSignIn(config, caller, passwordMatch[1]);
+    return seeOther("/admin#passwords");
+  }
   if (path === "/admin/services") {
     const name = String(form.get("name") ?? "").trim();
     if (!/^[a-z0-9][a-z0-9-]{1,39}$/.test(name)) throw badRequest("Service names are 2–40 lowercase letters, digits and dashes");

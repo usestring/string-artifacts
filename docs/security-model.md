@@ -149,8 +149,9 @@ for pages whose title, text, comments and picture are marked, and fails on any m
 
 ## Signing in
 
-Sign-in is the authorization code flow with PKCE, `state` and `nonce` against the configured
-provider: Clerk, any OpenID Connect provider, GitHub, or a Supabase project (`src/login/`, [`docs/auth`](auth/README.md)).
+By default people sign in with an email address and a password, which the server checks itself
+([below](#passwords)). With a login provider, sign-in is the authorization code flow with PKCE, `state` and `nonce`
+against it: Clerk, any OpenID Connect provider, GitHub, or a Supabase project (`src/login/`, [`docs/auth`](auth/README.md)).
 An OpenID Connect ID token is verified against the provider's keys: RS256 or ES256 only, issuer,
 audience, expiry and nonce (`src/id_token.ts`). GitHub sign-in reads the verified primary email from
 GitHub's API. An unverified email is refused, and `AUTH_ALLOWED_DOMAINS` can limit who signs in.
@@ -165,6 +166,27 @@ Every POST to the app host must carry an `Origin` header equal to `APP_ORIGIN`, 
 cross-site form posts that `SameSite=Lax` alone would let through from a sibling subdomain. The API
 and MCP take bearer keys only, never a cookie, so a page elsewhere cannot make a call that carries a
 user's credentials.
+
+### Passwords
+
+Password sign-in ([docs/auth/password.md](auth/password.md), `src/passwords.ts`) keeps each person's password as
+an argon2id hash at OWASP's parameters, 19 MiB, two passes and one lane, in a PHC string: Bun's own argon2id on a
+server, and on a Cloudflare Worker the reference implementation compiled to WebAssembly (`src/password_hashing.ts`).
+Checking a password goes through the hash library, which compares in constant time. An address with no password
+is checked against a fresh hash of what was typed, so it takes as long as a wrong password and gets the same answer.
+
+Nobody signs up: the first admin's password comes from the command line, which needs a shell where the server runs
+or, on Cloudflare, Wrangler access to its database, so the first visitor to a new instance cannot claim it. Admins
+the admin rule names give everyone else a set-password link, shown once, which works once within 3 days and is
+stored only as its SHA-256 digest. Since an address with a password counts as verified, an admin who adds or
+resets someone can sign in as them by keeping the link: treat password admins as able to act as anyone with a
+password, and send each link only to its person.
+
+Tries are limited to `PASSWORD_ATTEMPTS_PER_MINUTE` (10) per email address, from any network, and sign-in posts to
+`SIGN_INS_PER_MINUTE` (30) per network; on Cloudflare the per-address count is kept in D1, so every location shares
+it. A change or reset of a password ends that person's other sessions, and removing their password sign-in ends
+all of them. Setting, changing, resetting and removing a password are each in the audit log, and no password is
+ever logged.
 
 ## Keys and grants
 
@@ -250,7 +272,8 @@ Publishing scans every text file for credentials (`src/secret_scan.ts`): a page 
 with a finding is refused, and a private or org page publishes with warnings. Every response and page
 asks search engines not to index it, and `/robots.txt` disallows everything but what the fetchers that make link
 cards read of pages, links, pictures and oEmbed on the app host. Writes and reads per key,
-sign-ins per address and abuse reports per address are rate limited (`src/rate_limit.ts`); storage,
+sign-ins per address, password tries per email address and abuse reports per address are rate limited
+(`src/rate_limit.ts`); storage,
 artifact count and daily publishes have quotas (`src/quotas.ts`). Anyone who can open a public page
 can report it, and an admin can take it down, which makes every URL of it answer 451. Client addresses
 are stored only as an HMAC under `SIGNING_KEY`.
@@ -312,6 +335,10 @@ the addresses.
   controls accounts on your instance, and an admin rule that names an email domain trusts that
   verification. Disabling someone at the provider does not end their sessions or keys here; disable
   them on `/admin` too.
+- **Passwords against a patient guesser.** The limits slow guessing to ten tries a minute for an address, and
+  nothing locks an account after many wrong ones. A password is as strong as its person makes it, within the
+  rules: at least 15 characters, none of the obvious ones. There is no second factor; for one, use a login
+  provider that has it.
 - **An unfurl's audience.** An org page unfurls with its title in the team's Slack workspace when a full
   member pastes it in a conversation shared with no other workspace and every other member but the app itself is a
   full member. Channels and group DMs are checked member by member, up to 200 members; another app's bot, a failed lookup
