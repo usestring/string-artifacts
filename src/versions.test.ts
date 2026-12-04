@@ -3,7 +3,7 @@ import { beforeEach, describe, expect, spyOn, test } from "bun:test";
 import { SESSION_COOKIE } from "./auth";
 import { LINKS_TAG } from "./content";
 import { base64Encode, sha256Hex } from "./crypto_helpers";
-import { createService, createSession, mintKey, recordSignIn } from "./identity";
+import { assertUser, createService, createSession, mintKey, recordSignIn } from "./identity";
 import { APP, applyMigrationTo, blobKeys, buildEnv, FakeContext, readOnlyRefused } from "./testing/fakes";
 import { asServed } from "./testing/pages";
 import worker from "./worker";
@@ -87,6 +87,31 @@ beforeEach(async () => {
   ben = await person("ben@string.example", null);
   cara = await person("cara@example.com", null);
   helpdesk = await key((await createService(env.STORE, "helpdesk", NOW())).id, "write", true);
+});
+
+describe("list_versions", () => {
+  test("names a publisher with no name by their email, except to someone signed out", async () => {
+    // mint-key makes a person from an email alone, with no name.
+    const dana = await assertUser(env.STORE, "dana@string.example", "", NOW());
+    const secret = await key(dana.id, "write");
+    const id = await versions(secret, [{ html: "one", visibility: "public" }, { html: "two" }]);
+    const publishers = (listed: { version: number; published_by: string }[]) => listed.map((version) => [version.version, version.published_by]);
+    const byEmail = [
+      [2, "dana@string.example"],
+      [1, "dana@string.example"]
+    ];
+    expect(publishers((await callTool(secret, "list_versions", { artifact_id: id })).structuredContent.versions)).toEqual(byEmail);
+    const viaREST = await rest(secret, "GET", `/api/v1/artifacts/${id}/versions`);
+    expect(viaREST.status).toBe(200);
+    expect(publishers(((await viaREST.json()) as { versions: { version: number; published_by: string }[] }).versions)).toEqual(byEmail);
+    const html = await (await page(id, "", `${SESSION_COOKIE}=${await createSession(env.STORE, dana.id, new Date(), 1)}`)).text();
+    for (const version of [1, 2]) expect(html).toContain(`v${version} · dana@string.example · `);
+    expect(html).toContain("data-version-line>v2 by dana@string.example · ");
+    // The menu is there for someone signed out; only the address is withheld.
+    const signedOut = await (await page(id)).text();
+    expect(signedOut).toContain("Versions (2)");
+    expect(signedOut).not.toContain("dana@string.example");
+  });
 });
 
 describe("diff_versions", () => {
