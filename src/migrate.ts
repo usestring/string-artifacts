@@ -51,7 +51,8 @@ function apply(store: MigratingStore, name: string): Promise<boolean> {
   return store.applyMigration(name, readFileSync(join(migrationsDirectory(store.dialect), name), "utf8"), new Date().toISOString());
 }
 
-async function createLedger(store: MigratingStore): Promise<void> {
+/** Makes the _migrations table that records each applied file, if it is not there yet. */
+export async function createLedger(store: MigratingStore): Promise<void> {
   try {
     await store.run("CREATE TABLE IF NOT EXISTS _migrations (name TEXT PRIMARY KEY, applied_at TEXT NOT NULL)");
   } catch (error) {
