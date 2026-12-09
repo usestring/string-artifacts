@@ -174,10 +174,15 @@ describe("the server", () => {
 describe("starting the server", () => {
   const signIn = { AUTH_PROVIDER: "github", AUTH_CLIENT_ID: "client", AUTH_CLIENT_SECRET: "secret", AUTH_BOOTSTRAP_ADMINS: "ops@example.com" };
 
-  test("names every sign-in setting it lacks, with the redirect URI to register", () => {
+  test("names every sign-in setting it lacks: with no provider, password sign-in's first admin; with one, its client and redirect URI", () => {
     expect(() => assertSignIn(Settings.load({ APP_ORIGIN: "http://app.artifacts.localhost:8787" }))).toThrow(
-      "sign-in is not set up: set AUTH_PROVIDER (clerk, oidc, github or supabase; all but github also need AUTH_ISSUER), AUTH_CLIENT_ID, AUTH_CLIENT_SECRET, " +
-        "AUTH_BOOTSTRAP_ADMINS (the first admin's email address) or AUTH_ADMIN_RULE; the redirect URI to register is http://app.artifacts.localhost:8787/auth/callback"
+      "sign-in is not set up: set AUTH_BOOTSTRAP_ADMINS (the first admin's email address) or AUTH_ADMIN_RULE (docs/auth/README.md)"
+    );
+    expect(() => assertSignIn(Settings.load({ AUTH_BOOTSTRAP_ADMINS: "ops@example.com" }))).not.toThrow();
+    expect(() => assertSignIn(Settings.load({ AUTH_PROVIDER: "password", AUTH_ADMIN_RULE: "domain:example.com" }))).not.toThrow();
+    expect(() => assertSignIn(Settings.load({ APP_ORIGIN: "http://app.artifacts.localhost:8787", AUTH_PROVIDER: "github" }))).toThrow(
+      "sign-in is not set up: set AUTH_CLIENT_ID, AUTH_CLIENT_SECRET, AUTH_BOOTSTRAP_ADMINS (the first admin's email address) or AUTH_ADMIN_RULE; " +
+        "the redirect URI to register is http://app.artifacts.localhost:8787/auth/callback (docs/auth/README.md)"
     );
     const { AUTH_BOOTSTRAP_ADMINS: _, AUTH_CLIENT_SECRET: __, ...partial } = signIn;
     expect(() => assertSignIn(Settings.load(partial))).toThrow(
@@ -364,6 +369,35 @@ describe("bun src/server.ts", () => {
     const { AUTH_PROVIDER: _, AUTH_CLIENT_ID: __, AUTH_CLIENT_SECRET: ___, AUTH_BOOTSTRAP_ADMINS: ____, ...env } = environment(join(directory, "no-sign-in"), 8787);
     const result = await run(["src/server.ts"], env);
     expect(result.code).toBe(1);
-    expect(result.err).toContain("sign-in is not set up: set AUTH_PROVIDER (clerk, oidc, github or supabase; all but github also need AUTH_ISSUER), AUTH_CLIENT_ID, AUTH_CLIENT_SECRET");
+    expect(result.err).toContain("sign-in is not set up: set AUTH_BOOTSTRAP_ADMINS (the first admin's email address) or AUTH_ADMIN_RULE (docs/auth/README.md)");
   });
+
+  test("with no AUTH_PROVIDER, signs the first admin in with the password set-password made", async () => {
+    const root = join(directory, "password");
+    const port = 20_000 + Math.floor(Math.random() * 10_000);
+    const { AUTH_PROVIDER: _, AUTH_CLIENT_ID: __, AUTH_CLIENT_SECRET: ___, ...env } = { ...environment(root, port), MIGRATE_ON_START: "true" };
+    const server = Bun.spawn(["bun", "src/server.ts"], { cwd: PACKAGE, env, stdout: "pipe", stderr: "pipe" });
+    try {
+      for (let attempt = 0; attempt < 100; attempt++) {
+        if (await fetch(`http://127.0.0.1:${port}/ready`).then((response) => response.ok, () => false)) break;
+        await Bun.sleep(100);
+      }
+      const made = await run(["src/cli.ts", "set-password", "--email", "ops@example.com"], env);
+      expect(made.code).toBe(0);
+      const app = `http://localhost:${port}`;
+      expect(await (await fetch(`${app}/auth/login`)).text()).toContain('type="password" name="password"');
+      const signIn = await fetch(`${app}/auth/login`, {
+        method: "POST",
+        redirect: "manual",
+        headers: { origin: app, "content-type": "application/x-www-form-urlencoded" },
+        body: new URLSearchParams({ email: "ops@example.com", password: made.out.trim() })
+      });
+      expect(signIn.status).toBe(302);
+      const cookie = signIn.headers.getSetCookie()[0]?.split(";")[0] ?? "";
+      expect((await fetch(`${app}/admin`, { headers: { cookie }, redirect: "manual" })).status).toBe(200);
+    } finally {
+      server.kill("SIGTERM");
+    }
+    expect(await server.exited).toBe(0);
+  }, 60_000);
 });

@@ -2,6 +2,7 @@ import { describe, expect, spyOn, test } from "bun:test";
 
 import { MemoryCache, NO_CACHE } from "./cache";
 import { assertConfig, type Env } from "./config";
+import { BUN_PASSWORDS, WASM_PASSWORDS } from "./password_hashing";
 import { StoreRateLimiter } from "./rate_limit";
 import { D1Store } from "./store/d1";
 import { R2Blobs } from "./store/r2";
@@ -16,6 +17,8 @@ const SUPABASE = {
   AUTH_ADMIN_RULE: "",
   AUTH_SUPABASE_PUBLISHABLE_KEY: "sb_publishable_abc"
 } satisfies Partial<Env>;
+/** Password sign-in, as AUTH_PROVIDER unset gives it: none of a login provider's settings. */
+const PASSWORD_SIGN_IN = { AUTH_PROVIDER: undefined, AUTH_ISSUER: undefined, AUTH_CLIENT_ID: undefined, AUTH_CLIENT_SECRET: undefined } satisfies Partial<Env>;
 /** A Supabase project's legacy API key: a JWT whose role is anon, or service_role for the secret one. */
 const legacyKey = (role: string) => `eyJhbGciOiJIUzI1NiIsInR5cCI6IkpXVCJ9.${Buffer.from(JSON.stringify({ iss: "supabase", role })).toString("base64url")}.signature`;
 
@@ -65,7 +68,8 @@ describe("the cache and the rate limits", () => {
       ["state_reads", 600],
       ["oauth_registrations", 10],
       ["keyless_publishes", 5],
-      ["device_logins", 10]
+      ["device_logins", 10],
+      ["password_attempts", 10]
     ]);
     expect(config.rateLimits.key_reads).not.toBeInstanceOf(StoreRateLimiter);
     expect(configWith({}).rateLimits.key_reads).toBeInstanceOf(StoreRateLimiter);
@@ -175,6 +179,15 @@ describe("the auth settings", () => {
     expect(configWith({ AUTH_PROVIDER: "oidc", AUTH_ISSUER: "https://login.example.com", AUTH_ADMIN_RULE: "" }).auth.supabase).toBeNull();
   });
 
+  test("with AUTH_PROVIDER unset, people sign in with a password, which needs no login provider", () => {
+    const { auth, passwords } = configWith(PASSWORD_SIGN_IN);
+    expect(auth).toMatchObject({ provider: "password", issuer: "", clientID: undefined, clientSecret: undefined, supabase: null });
+    // A Worker has no hasher of its own to pass, so it hashes with WebAssembly; the server passes Bun's.
+    expect(passwords).toBe(WASM_PASSWORDS);
+    expect(configWith({ ...PASSWORD_SIGN_IN, PASSWORD_HASHER: BUN_PASSWORDS }).passwords).toBe(BUN_PASSWORDS);
+    expect(configWith({ ...PASSWORD_SIGN_IN, AUTH_PROVIDER: "password", AUTH_ALLOWED_DOMAINS: "example.com" }).auth).toMatchObject({ provider: "password", allowedDomains: ["example.com"] });
+  });
+
   test("every setting can be overridden", () => {
     const { auth } = configWith({
       AUTH_PROVIDER: "oidc",
@@ -199,8 +212,19 @@ describe("the auth settings", () => {
   });
 
   const refusals: [string, Partial<Env>, string][] = [
-    ["a missing provider", { AUTH_PROVIDER: undefined }, "AUTH_PROVIDER is not set"],
-    ["an unknown provider", { AUTH_PROVIDER: "saml" }, 'AUTH_PROVIDER is "saml"'],
+    ["an unknown provider", { AUTH_PROVIDER: "saml" }, 'AUTH_PROVIDER is "saml"; use password, clerk, oidc, github or supabase'],
+    [
+      "a provider's settings with AUTH_PROVIDER unset",
+      { AUTH_PROVIDER: undefined },
+      "AUTH_ISSUER is set but AUTH_PROVIDER is not, which means password sign-in: set AUTH_PROVIDER to your login provider, or unset AUTH_ISSUER"
+    ],
+    [
+      "a client for password sign-in",
+      { ...PASSWORD_SIGN_IN, AUTH_PROVIDER: "password", AUTH_CLIENT_SECRET: "secret" },
+      "AUTH_CLIENT_SECRET does not apply to password sign-in, which needs no login provider; unset it"
+    ],
+    ["scopes with AUTH_PROVIDER unset", { ...PASSWORD_SIGN_IN, AUTH_SCOPES: "openid" }, "AUTH_SCOPES is set but AUTH_PROVIDER is not"],
+    ["a claim term for password sign-in", { ...PASSWORD_SIGN_IN, AUTH_ADMIN_RULE: "claim:role=admin" }, "Password sign-in carries no claims"],
     ["a missing issuer", { AUTH_ISSUER: undefined }, "AUTH_ISSUER must be"],
     ["an http issuer off this machine", { AUTH_PROVIDER: "oidc", AUTH_ISSUER: "http://login.example.com" }, "AUTH_ISSUER must be"],
     ["an issuer with a query", { AUTH_PROVIDER: "oidc", AUTH_ISSUER: "https://login.example.com/?tenant=1" }, "AUTH_ISSUER must be"],

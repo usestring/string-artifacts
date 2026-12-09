@@ -23,10 +23,9 @@ one service. [Where files live](README.md#where-files-live) has the forms of `BL
 
 ## Before you deploy
 
-1. A bucket and keys that can get, put, delete and list its objects, such as a Cloudflare R2 bucket and an R2 API
-   token.
-2. An OAuth app at your sign-in provider ([docs/auth](../auth/README.md)). A GitHub OAuth app is the quickest;
-   its callback URL can wait until you know the app's address.
+You need a bucket and keys that can get, put, delete and list its objects, such as a Cloudflare R2 bucket and an R2
+API token. People sign in with an email address and a password kept in the database, so sign-in needs nothing more
+([docs/auth/password.md](../auth/password.md)).
 
 ## Deploy
 
@@ -37,18 +36,25 @@ Blueprint Path to `deploy/render/render.yaml`. Render asks for these, on `string
 | --- | --- |
 | `BLOBS_URL` | your bucket, such as `s3://<bucket>?endpoint=https://<account id>.r2.cloudflarestorage.com&region=auto` |
 | `S3_ACCESS_KEY_ID`, `S3_SECRET_ACCESS_KEY` | the bucket's keys |
-| `AUTH_PROVIDER` | `github`, `oidc` or `clerk` |
-| `AUTH_CLIENT_ID`, `AUTH_CLIENT_SECRET` | your OAuth app's client |
 | `AUTH_BOOTSTRAP_ADMINS` | your email address, which signs in as the first admin |
 
-`SIGNING_KEY` is generated. For `oidc` or `clerk`, add `AUTH_ISSUER` to both services' environment as well.
+`SIGNING_KEY` is generated. Once it is live, give yourself a password in `string-artifacts`' Shell. It prints the
+password once:
 
-Then register `https://<string-artifacts' address>/auth/callback` as your OAuth app's callback, open that address
-and sign in. Make a key for an agent on `/agents`, or in the service's Shell:
+```bash
+bun src/cli.ts set-password --email you@example.com
+```
+
+Open the app's address, sign in with that address and password, and add your team on `/admin`. Make a key for an
+agent on `/agents`, or in the same Shell:
 
 ```bash
 bun src/cli.ts mint-key --email you@example.com --scope write
 ```
+
+To sign in through a login provider instead ([docs/auth](../auth/README.md)), add `AUTH_PROVIDER` and its OAuth
+app's `AUTH_CLIENT_ID` and `AUTH_CLIENT_SECRET`, and `AUTH_ISSUER` for `oidc` or `clerk`, to both services'
+environment, and register `https://<string-artifacts' address>/auth/callback` as the app's callback.
 
 ## Changing a setting
 
@@ -57,7 +63,7 @@ Blueprint's next sync, so after changing one, run **Manual Sync** on the Bluepri
 `SIGNING_KEY` must match on both: a content host with another one refuses every view link.
 
 To use your own domains, add one to each service, set `APP_ORIGIN` and `CONTENT_ORIGIN` on both to the two https
-origins, and register the new callback. Turn **Auto Sync** off on the Blueprint first, since a sync sets the two
+origins, and with a login provider register the new callback. Turn **Auto Sync** off on the Blueprint first, since a sync sets the two
 origins back to the `onrender.com` addresses.
 
 ## Upgrade

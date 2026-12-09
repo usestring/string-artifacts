@@ -65,6 +65,11 @@ run "bindings" {
   }
 
   assert {
+    condition     = { for name, file in cloudflare_workers_script.this.files : name => file.content_type } == { "argon2.wasm" = "application/wasm" }
+    error_message = "The Worker must upload each WebAssembly module the bundle holds beside it."
+  }
+
+  assert {
     condition     = toset([for domain in cloudflare_workers_custom_domain.this : domain.hostname]) == toset(["artifacts.example.com", "artifacts-content.example.com"]) && !cloudflare_workers_script_subdomain.this.enabled
     error_message = "Only the two custom domains may serve."
   }

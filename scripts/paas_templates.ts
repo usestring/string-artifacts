@@ -286,9 +286,6 @@ export function mirror(platform: PlatformName, options: { image: string; appPort
     },
     bucket: () => ({ BUCKET: bucketName, ENDPOINT: "http://s3:9000", REGION: "auto", ACCESS_KEY_ID: "mirror", SECRET_ACCESS_KEY: secret }),
     answers: {
-      AUTH_PROVIDER: "github",
-      AUTH_CLIENT_ID: "smoke-client",
-      AUTH_CLIENT_SECRET: "smoke-secret",
       AUTH_BOOTSTRAP_ADMINS: "smoke@example.com",
       // An R2-style bucket by path, as a Render deploy is given one.
       BLOBS_URL: "s3://files?endpoint=http://s3:9000&region=auto",

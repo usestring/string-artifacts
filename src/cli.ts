@@ -1,14 +1,19 @@
 // Operator commands for a self-hosted String Artifacts, against the stores STORE_URL and BLOBS_URL name, and the
 // export and import that move an organization between any two instances over their API.
-// A key's secret is the only thing printed to stdout, so `KEY=$(bun src/cli.ts mint-key …)` captures it; export
-// and import print a summary there as JSON.
+// A key's secret, or a password set-password made, is the only thing printed to stdout, so
+// `KEY=$(bun src/cli.ts mint-key …)` captures it; export and import print a summary there as JSON, and
+// set-password --sql its SQL.
 import { readFileSync } from "node:fs";
 import { parseArgs } from "node:util";
 
 import { checkStores } from "./check";
+import { randomPassword } from "./crypto_helpers";
 import { API_KEY_PREFIX, assertUser, createService, mintKey, type KeyScope } from "./identity";
+import { parseDomains } from "./login/admin_rule";
 import { assertPublishableKey, parseSupabaseMethods } from "./login/supabase_settings";
 import { migrateStores } from "./migrate";
+import { BUN_PASSWORDS, type PasswordHasher } from "./password_hashing";
+import { normalizedPassword, operatorPasswordSQL, passwordProblem, setPasswordAsOperator } from "./passwords";
 import { reindexArtifacts } from "./search";
 import { Settings } from "./settings";
 import { openBlobs, openStore } from "./store/open";
@@ -38,6 +43,10 @@ const USAGE = `Usage: bun src/cli.ts <command>
   mint-key --email <address> [--name <name>] [--scope read|write] [--expires-days <days>]
       Create an API key that acts as that person, creating the person if need be. Keys are read-only
       unless --scope write; the key is printed once.
+  set-password --email <address> [--sql]
+      For password sign-in, the default, set that person's password, creating the person if need be: the
+      password piped in on stdin, or with nothing piped, a new one, printed once. Their sessions end. With
+      --sql, print SQL that does it instead, for a Worker's D1 database (docs/deploy/cloudflare.md).
   create-service --name <name> [--key <key name>] [--scope read|write] [--can-act-as]
       Create a service account, and with --key a key for it; --can-act-as lets the key send X-Act-As.
   reindex [--all]
@@ -104,7 +113,8 @@ function options(args: string[]) {
         "saml-metadata-file": { type: "string" },
         "saml-domain": { type: "string", multiple: true },
         json: { type: "boolean" },
-        "dry-run": { type: "boolean" }
+        "dry-run": { type: "boolean" },
+        sql: { type: "boolean" }
       }
     }).values;
   } catch (error) {
@@ -114,9 +124,18 @@ function options(args: string[]) {
 
 /**
  * What export, import and setup-supabase reach other systems with, besides their options: their variables, and for a
- * test, fetch and setup-supabase's migration.
+ * test, fetch and setup-supabase's migration; and what set-password reads from outside, stdin, and hashes with.
  */
-export type Remote = { environment?: Record<string, string | undefined>; fetch?: typeof fetch; migrate?: (storeURL: string) => Promise<string[]> };
+export type Remote = {
+  environment?: Record<string, string | undefined>;
+  fetch?: typeof fetch;
+  migrate?: (storeURL: string) => Promise<string[]>;
+  stdin?: () => Promise<string>;
+  passwords?: PasswordHasher;
+};
+
+/** What was piped in; nothing from a terminal, which set-password does not wait on. */
+const pipedInput = async () => (process.stdin.isTTY ? "" : Bun.stdin.text());
 
 async function transfer(command: "export" | "import", values: ReturnType<typeof options>, output: Output, remote: Remote): Promise<void> {
   const url = values.url ?? "";
@@ -200,6 +219,43 @@ async function setupSupabase(values: ReturnType<typeof options>, settings: Setti
   return report.problems.length ? 1 : 0;
 }
 
+/**
+ * set-password: the password piped in, once it meets the rules, or a new one shown once. An address outside
+ * AUTH_ALLOWED_DOMAINS is refused, since it could never sign in. With no store, for --sql, it prints the SQL that sets
+ * the password instead, and a new password goes to stderr, since the SQL has stdout.
+ */
+async function setPassword(values: ReturnType<typeof options>, settings: Settings, store: ReturnType<typeof openStore> | null, output: Output, remote: Remote, now: Date): Promise<void> {
+  const email = values.email?.trim().toLowerCase() ?? "";
+  if (!EMAIL.test(email)) throw new UsageError("set-password needs --email <address>");
+  const allowed = parseDomains("AUTH_ALLOWED_DOMAINS", settings.get("AUTH_ALLOWED_DOMAINS") ?? "");
+  if (allowed.length && !allowed.some((domain) => email.endsWith(`@${domain}`))) {
+    throw new Error(`${email} is not at a domain AUTH_ALLOWED_DOMAINS lets sign in (${allowed.join(", ")})`);
+  }
+  // WHY: one line ending, as `echo` and a heredoc add, is not part of the password; anything else typed is.
+  const piped = (await (remote.stdin ?? pipedInput)()).replace(/\r?\n$/, "");
+  const generated = piped ? null : randomPassword();
+  const password = normalizedPassword(piped || generated!);
+  const problem = passwordProblem(password, email);
+  if (problem) throw new Error(problem);
+  const hasher = remote.passwords ?? BUN_PASSWORDS;
+  if (!store) {
+    const sql = await operatorPasswordSQL(hasher, email, password, now.toISOString());
+    if (generated) output.err(`A password for ${email}, shown once:\n${generated}`);
+    output.err(`Run the SQL below on the Worker's database, as \`bunx wrangler d1 execute DB --remote --file <file>\`, and ${email} signs in with it.`);
+    output.out(sql);
+    return;
+  }
+  await setPasswordAsOperator(store, hasher, email, password, now.toISOString());
+  if (generated) {
+    output.err(`A password for ${email}, who now signs in with it. It is shown once:`);
+    output.out(generated);
+  } else {
+    output.err(`Set the password for ${email}.`);
+  }
+  const provider = settings.get("AUTH_PROVIDER");
+  if (provider && provider !== "password") output.err(`AUTH_PROVIDER is "${provider}": nobody signs in with a password until it is password, or unset.`);
+}
+
 /** Runs one command and returns its exit code. */
 export async function runCLI(argv: string[], settings: Settings, output: Output, remote: Remote = {}): Promise<number> {
   const [command, ...args] = argv;
@@ -207,7 +263,7 @@ export async function runCLI(argv: string[], settings: Settings, output: Output,
     output.err(USAGE);
     return command ? 0 : 2;
   }
-  if (!["check", "migrate", "mint-key", "create-service", "reindex", "export", "import", "setup-supabase"].includes(command)) {
+  if (!["check", "migrate", "mint-key", "set-password", "create-service", "reindex", "export", "import", "setup-supabase"].includes(command)) {
     output.err(`Unknown command "${command}"\n\n${USAGE}`);
     return 2;
   }
@@ -220,6 +276,11 @@ export async function runCLI(argv: string[], settings: Settings, output: Output,
     }
     if (command === "setup-supabase") return await setupSupabase(values, settings, output, remote);
     const now = new Date();
+    // A Worker's D1 database takes no connection from here, so --sql needs no STORE_URL.
+    if (command === "set-password" && values.sql) {
+      await setPassword(values, settings, null, output, remote, now);
+      return 0;
+    }
     const storeURL = settings.require("STORE_URL");
     store = openStore(storeURL);
     if (command === "check") {
@@ -249,6 +310,8 @@ export async function runCLI(argv: string[], settings: Settings, output: Output,
       const { secret } = await mintKey(store, { principalID: person.id, name, scope, canActAs: false, createdBy: person.id, expiresAt }, now.toISOString());
       output.err(`A ${scope} key "${name}" for ${email}${expiresAt ? `, expiring ${expiresAt}` : ""}. It is shown once:`);
       output.out(secret);
+    } else if (command === "set-password") {
+      await setPassword(values, settings, store, output, remote, now);
     } else {
       const name = values.name ?? "";
       if (!SERVICE_NAME.test(name)) throw new UsageError("create-service needs --name: 2 to 40 lowercase letters, digits and dashes");

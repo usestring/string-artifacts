@@ -143,16 +143,24 @@ jobs:
             INSERT INTO api_keys (id, principal_id, name, key_hash, prefix, scope, can_act_as, created_by, created_at)
               VALUES ('key_smoke', 'svc_smoke', 'smoke', '$(printf '%s' "$key" | sha256sum | cut -d' ' -f1)', '${key:0:13}', 'write', 0, 'svc_smoke', '${now}');"
 
+      # The way docs/deploy/cloudflare.md gives the first admin a password: SQL that set-password writes, run by Wrangler.
+      - name: Give an admin a password in local D1
+        run: |
+          password="smoke $(openssl rand -hex 12)"
+          echo "SMOKE_PASSWORD=${password}" >> "$GITHUB_ENV"
+          printf '%s' "$password" | bun src/cli.ts set-password --email smoke@example.com --sql > first-admin.sql
+          bunx wrangler d1 execute DB --local --config wrangler.dev.json --file first-admin.sql
+
       # WHY: the workerd that the pinned wrangler ships stops at compatibility date 2026-07-21, before
       # wrangler.jsonc's; Cloudflare runs the deployed Worker on the configured date.
-      - name: Publish, read and delete through the Worker
+      - name: Sign in with the password, and publish, read and delete through the Worker
         run: |
           bunx wrangler dev --config wrangler.dev.json --ip 127.0.0.1 --port 8787 --compatibility-date 2026-07-21 \
             --var APP_ORIGIN:http://localhost:8787 --var CONTENT_ORIGIN:http://127.0.0.1:8787 --var SIGNING_KEY:smoke-signing-key \
             > wrangler-dev.log 2>&1 &
           # The app host answers /health; 127.0.0.1 is the content host here.
           for _ in $(seq 1 90); do curl -fs -o /dev/null http://localhost:8787/health && break; sleep 1; done
-          bun scripts/smoke.ts --app http://localhost:8787 --content http://127.0.0.1:8787 || { cat wrangler-dev.log; exit 1; }
+          bun scripts/smoke.ts --app http://localhost:8787 --content http://127.0.0.1:8787 --email smoke@example.com || { cat wrangler-dev.log; exit 1; }
 
   image:
     name: docker run and compose, end to end

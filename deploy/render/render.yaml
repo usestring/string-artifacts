@@ -36,13 +36,8 @@ services:
         sync: false
       - key: SIGNING_KEY
         generateValue: true
-      # Sign-in: github, with a GitHub OAuth app's client, and your email address as the first admin.
-      - key: AUTH_PROVIDER
-        sync: false
-      - key: AUTH_CLIENT_ID
-        sync: false
-      - key: AUTH_CLIENT_SECRET
-        sync: false
+      # Sign-in: a password kept in the database, and your email address as the first admin, whose password
+      # `bun src/cli.ts set-password` in this service's Shell sets. A login provider instead: docs/deploy/render.md.
       - key: AUTH_BOOTSTRAP_ADMINS
         sync: false
       - key: TRUST_PROXY
@@ -91,21 +86,6 @@ services:
           name: string-artifacts
           type: web
           envVarKey: SIGNING_KEY
-      - key: AUTH_PROVIDER
-        fromService:
-          name: string-artifacts
-          type: web
-          envVarKey: AUTH_PROVIDER
-      - key: AUTH_CLIENT_ID
-        fromService:
-          name: string-artifacts
-          type: web
-          envVarKey: AUTH_CLIENT_ID
-      - key: AUTH_CLIENT_SECRET
-        fromService:
-          name: string-artifacts
-          type: web
-          envVarKey: AUTH_CLIENT_SECRET
       - key: AUTH_BOOTSTRAP_ADMINS
         fromService:
           name: string-artifacts

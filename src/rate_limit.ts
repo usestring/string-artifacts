@@ -16,7 +16,9 @@ export const RATE_LIMITS = {
   state_reads: { binding: "STATE_READS_LIMITER", perMinute: "STATE_READS_PER_MINUTE", fallback: 600 },
   oauth_registrations: { binding: "OAUTH_REGISTRATIONS_LIMITER", perMinute: "OAUTH_REGISTRATIONS_PER_MINUTE", fallback: 10 },
   keyless_publishes: { binding: "KEYLESS_PUBLISHES_LIMITER", perMinute: "KEYLESS_PUBLISHES_PER_MINUTE", fallback: 5 },
-  device_logins: { binding: "DEVICE_LOGINS_LIMITER", perMinute: "DEVICE_LOGINS_PER_MINUTE", fallback: 10 }
+  device_logins: { binding: "DEVICE_LOGINS_LIMITER", perMinute: "DEVICE_LOGINS_PER_MINUTE", fallback: 10 },
+  // Per email address, beside sign_ins per client address, so guesses spread over many networks still wait.
+  password_attempts: { binding: "PASSWORD_ATTEMPTS_LIMITER", perMinute: "PASSWORD_ATTEMPTS_PER_MINUTE", fallback: 10 }
 } as const;
 export type RateLimitName = keyof typeof RATE_LIMITS;
 

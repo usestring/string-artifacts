@@ -56,21 +56,13 @@
         },
         "AUTH_PROVIDER": {
           "isOptional": false,
-          "description": "github, oidc or clerk.",
-          "defaultValue": "github"
+          "description": "password, to sign in with an email address and a password kept in the database; or github, oidc or clerk, which also need their OAuth app's AUTH_CLIENT_ID and AUTH_CLIENT_SECRET on both services.",
+          "defaultValue": "password"
         },
         "AUTH_ISSUER": {
           "isOptional": false,
-          "description": "Leave empty for github. For oidc and clerk, the provider's issuer URL.",
+          "description": "Leave empty for password and github. For oidc and clerk, the provider's issuer URL.",
           "defaultValue": ""
-        },
-        "AUTH_CLIENT_ID": {
-          "isOptional": false,
-          "description": "Your OAuth app's client ID."
-        },
-        "AUTH_CLIENT_SECRET": {
-          "isOptional": false,
-          "description": "Your OAuth app's client secret."
         },
         "AUTH_BOOTSTRAP_ADMINS": {
           "isOptional": false,
@@ -156,16 +148,6 @@
           "isOptional": false,
           "description": "The same as String Artifacts'.",
           "defaultValue": "${{\"String Artifacts\".AUTH_ISSUER}}"
-        },
-        "AUTH_CLIENT_ID": {
-          "isOptional": false,
-          "description": "The same as String Artifacts'.",
-          "defaultValue": "${{\"String Artifacts\".AUTH_CLIENT_ID}}"
-        },
-        "AUTH_CLIENT_SECRET": {
-          "isOptional": false,
-          "description": "The same as String Artifacts'.",
-          "defaultValue": "${{\"String Artifacts\".AUTH_CLIENT_SECRET}}"
         },
         "AUTH_BOOTSTRAP_ADMINS": {
           "isOptional": false,

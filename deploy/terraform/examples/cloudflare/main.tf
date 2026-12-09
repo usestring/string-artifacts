@@ -21,6 +21,8 @@ provider "cloudflare" {}
 
 locals {
   package = "${path.module}/../../../.."
+  # WHY: password sign-in has no client, and a secret store refuses an empty value, so the secret goes only when set.
+  client_secret = nonsensitive(var.auth_client_secret == "") ? {} : { AUTH_CLIENT_SECRET = var.auth_client_secret }
 }
 
 module "records" {
@@ -48,5 +50,5 @@ module "runtime" {
   r2_bucket_name   = module.files.bucket_name
   r2_jurisdiction  = module.files.jurisdiction
   settings         = var.settings
-  secrets          = { AUTH_CLIENT_SECRET = var.auth_client_secret }
+  secrets          = local.client_secret
 }

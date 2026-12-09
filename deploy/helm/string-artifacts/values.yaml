@@ -15,13 +15,16 @@ contentOrigin: https://artifacts-content.example.com
 # Every setting that is not a secret, as artifacts.toml holds it: [auth] (docs/auth/README.md), [limits], [trash],
 # [analytics], [knowledge], [quotas], [rate_limits], [keyless], [cache] and [oauth].
 config:
-  auth:
-    # docs/auth/README.md lists the providers and what each needs, such as an issuer for oidc.
-    provider: oidc
-    # issuer: https://login.example.com
-    client_id: ""
-    # admin_rule: "domain:example.com"
-    # bootstrap_admins: ["you@example.com"]
+  # With no provider, people sign in with an email address and a password kept in the database, and the install's
+  # notes give the first admin, whom admin_rule or bootstrap_admins names, a password (docs/auth/password.md).
+  # docs/auth/README.md lists the login providers and what each needs, such as an issuer and a client for oidc,
+  # whose secret goes in secrets.authClientSecret:
+  #   provider: oidc
+  #   issuer: https://login.example.com
+  #   client_id: string-artifacts
+  #   admin_rule: "domain:example.com"
+  #   bootstrap_admins: ["you@example.com"]
+  auth: {}
   limits: {}
   # days: how long a deleted artifact stays restorable before its files are purged (30).
   trash: {}
@@ -33,7 +36,7 @@ config:
   quotas: {}
   # key_writes_per_minute, key_reads_per_minute, sign_ins_per_minute, abuse_reports_per_minute,
   # state_writes_per_minute, state_reads_per_minute, oauth_registrations_per_minute, device_logins_per_minute,
-  # keyless_publishes_per_minute.
+  # keyless_publishes_per_minute, password_attempts_per_minute.
   rate_limits: {}
   # publish (false), megabytes (5), live_per_address (20), live_max (1000), global_per_minute (60): publishing with no key,
   # for a person to claim.
@@ -61,6 +64,7 @@ secrets:
   existingSecret: ""
   # Required without existingSecret: openssl rand -hex 32. Changing it signs everyone out.
   signingKey: ""
+  # With a login provider, its client's secret.
   authClientSecret: ""
   redisURL: ""
   s3AccessKeyID: ""

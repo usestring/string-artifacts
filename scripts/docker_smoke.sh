@@ -1,6 +1,7 @@
 #!/usr/bin/env bash
 # Runs the String Artifacts image the two ways docs/deploy/docker.md does, and checks each end to end with
-# scripts/smoke.ts: alone on SQLite and a volume with only sign-in set, and under compose with four .env files
+# scripts/smoke.ts, signing in with the password set-password gives the first admin: alone on SQLite and a volume
+# with only that admin set, and under compose with four .env files
 # and the same docker-compose.yml: the bundled Postgres and RustFS, SQLite and a directory, and each bundled
 # store beside an outside one, with only the bundled stores in use running. `check` must fail naming the setting
 # for a wrong password or key, a missing bucket and an unreachable host. CI runs it on pull requests that touch
@@ -30,11 +31,8 @@ cleanup() {
 }
 trap cleanup EXIT
 
-# A GitHub OAuth app needs no issuer, and sign-in starts without calling GitHub, so these never leave the machine.
+# Password sign-in, the default, as the quickstart runs it: only the first admin named.
 cat >"$work/sign-in.env" <<'EOF'
-AUTH_PROVIDER=github
-AUTH_CLIENT_ID=smoke-client
-AUTH_CLIENT_SECRET=smoke-secret
 AUTH_BOOTSTRAP_ADMINS=smoke@example.com
 EOF
 
@@ -47,8 +45,9 @@ wait_for_health() {
   return 1
 }
 
+# A write key, then the first admin's password, which signs in.
 smoke() {
-  SMOKE_KEY="$1" bun scripts/smoke.ts --app "$app" --content "$content" --provider https://github.com/login/oauth/authorize
+  SMOKE_KEY="$1" SMOKE_PASSWORD="$2" bun scripts/smoke.ts --app "$app" --content "$content" --email smoke@example.com
 }
 
 start_alone() {
@@ -56,25 +55,26 @@ start_alone() {
   wait_for_health || { docker logs "$run"; return 1; }
 }
 
-echo "== alone, with nothing set: it stops and names the sign-in settings it needs"
+echo "== alone, with nothing set: it stops and names the first admin it needs"
 status=0
 refusal="$(timeout 60 docker run --rm --name "$run" -v "$run:/data" "$image" 2>&1)" || status=$?
 if [ "$status" -eq 0 ] || [ "$status" -eq 124 ]; then
   echo "it ran without sign-in settings instead of stopping" >&2
   exit 1
 fi
-grep -F "sign-in is not set up: set AUTH_PROVIDER" <<<"$refusal" || { echo "$refusal" >&2; exit 1; }
+grep -F "sign-in is not set up: set AUTH_BOOTSTRAP_ADMINS" <<<"$refusal" || { echo "$refusal" >&2; exit 1; }
 
-echo "== alone, on SQLite and files on a volume, with only sign-in set"
+echo "== alone, on SQLite and files on a volume, with only the first admin set"
 start_alone
 key="$(docker exec "$run" bun src/cli.ts mint-key --email smoke@example.com --scope write)"
-smoke "$key"
+password="$(docker exec "$run" bun src/cli.ts set-password --email smoke@example.com </dev/null)"
+smoke "$key" "$password"
 signing_key="$(docker exec "$run" sha256sum /data/signing-key)"
 
-echo "== alone, in a new container on the same volume: the records and the signing key are kept"
+echo "== alone, in a new container on the same volume: the records, the password and the signing key are kept"
 docker rm -f "$run" >/dev/null
 start_alone
-smoke "$key"
+smoke "$key" "$password"
 [ "$(docker exec "$run" sha256sum /data/signing-key)" = "$signing_key" ] || { echo "the signing key changed" >&2; exit 1; }
 docker rm -f "$run" >/dev/null
 docker volume rm "$run" >/dev/null
@@ -101,7 +101,8 @@ under_compose() {
   running="$(compose ps --all --format '{{.Service}}' | sort | xargs)"
   [ "$running" = "$expected" ] || { echo "compose runs \"$running\", not \"$expected\"" >&2; return 1; }
   compose run --rm -T --no-deps artifacts check
-  smoke "$(compose exec -T artifacts bun src/cli.ts mint-key --email smoke@example.com --scope write)"
+  smoke "$(compose exec -T artifacts bun src/cli.ts mint-key --email smoke@example.com --scope write)" \
+    "$(compose exec -T artifacts bun src/cli.ts set-password --email smoke@example.com </dev/null)"
 }
 
 # Fails unless `check`, in the running server's container with these settings in place of the .env's, exits

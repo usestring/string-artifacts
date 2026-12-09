@@ -10,6 +10,7 @@ import type { ExecutionContext, ScheduledController } from "./cloudflare.types";
 import { assertConfig, cacheBytes, type Env } from "./config";
 import { randomSecret } from "./crypto_helpers";
 import { migrateStores, type MigratingStore } from "./migrate";
+import { BUN_PASSWORDS } from "./password_hashing";
 import { openRedis, RedisCache, RedisRateLimit, RedisViews } from "./redis";
 import { Settings } from "./settings";
 import { BufferedViews, DirectViews } from "./views";
@@ -223,17 +224,20 @@ function flag(name: string, value: string | undefined): boolean {
  */
 export function assertSignIn(settings: Settings): void {
   const missing: string[] = [];
-  const provider = settings.get("AUTH_PROVIDER");
-  if (!provider) missing.push("AUTH_PROVIDER (clerk, oidc, github or supabase; all but github also need AUTH_ISSUER)");
+  // Unset is password sign-in, the default.
+  const provider = settings.get("AUTH_PROVIDER") ?? "password";
   // WHY: a Supabase project holds each provider's client itself; the app needs only its address and publishable key.
-  const client = provider === "supabase" ? (["AUTH_ISSUER", "AUTH_SUPABASE_PUBLISHABLE_KEY"] as const) : (["AUTH_CLIENT_ID", "AUTH_CLIENT_SECRET"] as const);
+  // Password sign-in has no provider at all.
+  const client =
+    provider === "password" ? [] : provider === "supabase" ? (["AUTH_ISSUER", "AUTH_SUPABASE_PUBLISHABLE_KEY"] as const) : (["AUTH_CLIENT_ID", "AUTH_CLIENT_SECRET"] as const);
   for (const name of client) {
     if (!settings.get(name)) missing.push(name);
   }
   if (!settings.get("AUTH_BOOTSTRAP_ADMINS") && !settings.get("AUTH_ADMIN_RULE")) missing.push("AUTH_BOOTSTRAP_ADMINS (the first admin's email address) or AUTH_ADMIN_RULE");
   if (missing.length === 0) return;
   const app = settings.get("APP_ORIGIN");
-  throw new Error(`sign-in is not set up: set ${missing.join(", ")}${app ? `; the redirect URI to register is ${app}/auth/callback` : ""} (docs/auth/README.md)`);
+  const redirect = app && provider !== "password" ? `; the redirect URI to register is ${app}/auth/callback` : "";
+  throw new Error(`sign-in is not set up: set ${missing.join(", ")}${redirect} (docs/auth/README.md)`);
 }
 
 /**
@@ -294,6 +298,7 @@ async function main(): Promise<void> {
     STORE: store,
     FILES: files,
     NETWORK: SYSTEM_NETWORK,
+    PASSWORD_HASHER: BUN_PASSWORDS,
     CACHE: openCache(driver, cacheBytes(workerEnv, SERVER_CACHE_MEGABYTES), redis && new RedisCache(redis)),
     VIEWS: redis ? new RedisViews(redis, store) : driver === "none" ? new DirectViews(store) : new BufferedViews(store, SERVER_VIEW_WINDOW_MS),
     // With Redis, every replica shares the per-minute limits there rather than in the database.

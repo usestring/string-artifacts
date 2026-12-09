@@ -3,12 +3,19 @@ import { existsSync, mkdirSync, mkdtempSync, rmSync } from "node:fs";
 import { tmpdir } from "node:os";
 import { join } from "node:path";
 
-import { runCLI } from "./cli";
-import { getKeyBySecret, listPrincipals } from "./identity";
+import { runCLI, type Remote } from "./cli";
+import { createSession, getKeyBySecret, getUserByEmail, listPrincipals, recordSignIn } from "./identity";
 import { migrate } from "./migrate";
+import { BUN_PASSWORDS } from "./password_hashing";
+import { setPasswordAsOperator, storedPassword } from "./passwords";
 import { Settings } from "./settings";
+import { D1Store } from "./store/d1";
 import { FSBlobs } from "./store/fs";
 import { SQLiteStore } from "./store/sqlite";
+import type { Store } from "./store/store";
+import { sessionCookieFrom } from "./testing/fake_issuer";
+import { APP, buildEnv, FakeContext, FakeD1 } from "./testing/fakes";
+import worker from "./worker";
 
 const directory = mkdtempSync(join(tmpdir(), "artifacts-cli-"));
 afterAll(() => rmSync(directory, { recursive: true, force: true }));
@@ -18,10 +25,10 @@ let made = 0;
 function install() {
   const root = join(directory, String(++made));
   const environment = { STORE_URL: `sqlite://${root}/artifacts.db`, BLOBS_URL: `file://${root}/blobs` };
-  const run = async (args: string[], overrides: Record<string, string | undefined> = environment) => {
+  const run = async (args: string[], overrides: Record<string, string | undefined> = environment, remote: Remote = {}) => {
     const out: string[] = [];
     const err: string[] = [];
-    const code = await runCLI(args, Settings.load(overrides), { out: (line) => out.push(line), err: (line) => err.push(line) });
+    const code = await runCLI(args, Settings.load(overrides), { out: (line) => out.push(line), err: (line) => err.push(line) }, remote);
     return { code, out, err: err.join("\n") };
   };
   const inspect = async <T>(read: (store: SQLiteStore) => Promise<T>) => {
@@ -32,7 +39,7 @@ function install() {
       await store.close();
     }
   };
-  return { root, run, inspect };
+  return { root, environment, run, inspect };
 }
 
 describe("the command line", () => {
@@ -145,5 +152,131 @@ describe("the command line", () => {
     const result = await run(["migrate"], {});
     expect(result.code).toBe(1);
     expect(result.err).toContain("migrate: STORE_URL is not set: set the environment variable STORE_URL or [storage] records");
+  });
+});
+
+const PASSWORD = "seven lanterns over the harbor";
+/** set-password reads stdin, which a test pipes in. */
+const piped = (text: string): Remote => ({ stdin: async () => text });
+const sessionsOf = async (store: Store, email: string) =>
+  (await store.query<{ count: number }>("SELECT COUNT(*) AS count FROM sessions s JOIN principals p ON p.id = s.principal_id WHERE p.email = ?", [email]))[0].count;
+
+describe("set-password", () => {
+  test("sets the password piped in, less one line ending, for a person it creates, and ends their sessions", async () => {
+    const { run, inspect } = install();
+    await run(["migrate"]);
+    expect(await run(["set-password", "--email", "Ops@Example.com"], undefined, piped(`${PASSWORD}\n`))).toMatchObject({
+      code: 0,
+      out: [],
+      err: "Set the password for ops@example.com."
+    });
+    await inspect(async (store) => {
+      const stored = await storedPassword(store, "ops@example.com");
+      expect(await BUN_PASSWORDS.verify(PASSWORD, stored!.hash)).toBe(true);
+      expect(await BUN_PASSWORDS.verify(`${PASSWORD}\n`, stored!.hash)).toBe(false);
+      await createSession(store, stored!.principal.id, new Date(), 1);
+      expect(await sessionsOf(store, "ops@example.com")).toBe(1);
+    });
+    expect((await run(["set-password", "--email", "ops@example.com"], undefined, piped("a heron waits by the cold river"))).code).toBe(0);
+    await inspect(async (store) => {
+      expect(await sessionsOf(store, "ops@example.com")).toBe(0);
+      expect(await BUN_PASSWORDS.verify(PASSWORD, (await storedPassword(store, "ops@example.com"))!.hash)).toBe(false);
+      expect(await store.query("SELECT action, actor_id FROM events WHERE action = 'password.set'")).toEqual([
+        { action: "password.set", actor_id: "svc_system" },
+        { action: "password.set", actor_id: "svc_system" }
+      ]);
+    });
+  });
+
+  test("with nothing piped, makes a password and prints it alone, once", async () => {
+    const { run, inspect } = install();
+    await run(["migrate"]);
+    const made = await run(["set-password", "--email", "ops@example.com"], undefined, piped(""));
+    expect(made.code).toBe(0);
+    expect(made.out).toHaveLength(1);
+    expect(made.out[0]).toMatch(/^[0-9a-z]{4}-[0-9a-z]{4}-[0-9a-z]{4}-[0-9a-z]{4}$/);
+    expect(made.err).toBe("A password for ops@example.com, who now signs in with it. It is shown once:");
+    await inspect(async (store) => expect(await BUN_PASSWORDS.verify(made.out[0], (await storedPassword(store, "ops@example.com"))!.hash)).toBe(true));
+  });
+
+  test("refuses a password the rules refuse, an address that could never sign in, and a database without migration 0039", async () => {
+    const { root, environment, run, inspect } = install();
+    await run(["migrate"]);
+    expect(await run(["set-password", "--email", "ops@example.com"], undefined, piped("hunter2"))).toMatchObject({
+      code: 1,
+      err: "set-password: Use at least 15 characters: a few unrelated words make a good password"
+    });
+    expect(await run(["set-password", "--email", "ops@example.org"], { ...environment, AUTH_ALLOWED_DOMAINS: "example.com" }, piped(PASSWORD))).toMatchObject({
+      code: 1,
+      err: "set-password: ops@example.org is not at a domain AUTH_ALLOWED_DOMAINS lets sign in (example.com)"
+    });
+    expect((await run(["set-password"], undefined, piped(PASSWORD))).code).toBe(2);
+    await inspect(async (store) => expect(await store.query("SELECT * FROM passwords")).toEqual([]));
+
+    const older = install();
+    mkdirSync(older.root, { recursive: true });
+    await older.inspect((store) => migrate(store, "0039"));
+    expect(await older.run(["set-password", "--email", "ops@example.com"], undefined, piped(PASSWORD))).toMatchObject({
+      code: 1,
+      err: "set-password: the database lacks migrations/0039_passwords.sql; run `bun src/cli.ts migrate` first"
+    });
+    expect(root).not.toBe(older.root);
+  });
+
+  test("says that nobody signs in with it while another provider is set", async () => {
+    const { environment, run } = install();
+    await run(["migrate"]);
+    expect((await run(["set-password", "--email", "ops@example.com"], { ...environment, AUTH_PROVIDER: "github" }, piped(PASSWORD))).err).toBe(
+      'Set the password for ops@example.com.\nAUTH_PROVIDER is "github": nobody signs in with a password until it is password, or unset.'
+    );
+    expect((await run(["set-password", "--email", "ops@example.com"], { ...environment, AUTH_PROVIDER: "password" }, piped(PASSWORD))).err).toBe("Set the password for ops@example.com.");
+  });
+
+  test("--sql prints, with no STORE_URL, the SQL that sets the password on a Worker's D1 database, for anyone", async () => {
+    const { run } = install();
+    const printed = await run(["set-password", "--email", "ops@example.com", "--sql"], {}, piped(PASSWORD));
+    expect(printed.code).toBe(0);
+    expect(printed.err).toBe("Run the SQL below on the Worker's database, as `bunx wrangler d1 execute DB --remote --file <file>`, and ops@example.com signs in with it.");
+    const [sql] = printed.out;
+    expect(sql).not.toContain(PASSWORD);
+    const made = await run(["set-password", "--email", "lee@example.com", "--sql"], {}, piped(""));
+    expect(made.err).toStartWith("A password for lee@example.com, shown once:\n");
+
+    // A database where ops@example.com signed in before and has a session, and one where nobody has.
+    const before = new FakeD1();
+    const now = new Date().toISOString();
+    const known = await recordSignIn(new D1Store(before), "ops@example.com", "Ops", "team", now);
+    await createSession(new D1Store(before), known.id, new Date(), 1);
+    const fresh = new FakeD1();
+    for (const d1 of [before, fresh]) {
+      d1.db.run(sql);
+      d1.db.run(made.out[0]);
+      const env = buildEnv({ STORE: new D1Store(d1), AUTH_PROVIDER: undefined, AUTH_ISSUER: undefined, AUTH_CLIENT_ID: undefined, AUTH_CLIENT_SECRET: undefined });
+      const signIn = (email: string, password: string) =>
+        worker.fetch(
+          new Request(`${APP}/auth/login`, { method: "POST", headers: { origin: APP, "content-type": "application/x-www-form-urlencoded" }, body: new URLSearchParams({ email, password }) }),
+          env,
+          new FakeContext()
+        );
+      expect(sessionCookieFrom(await signIn("ops@example.com", PASSWORD))).not.toBeNull();
+      expect(sessionCookieFrom(await signIn("lee@example.com", made.err.split("\n")[1]))).not.toBeNull();
+    }
+    expect((await getUserByEmail(new D1Store(before), "ops@example.com"))!.id).toBe(known.id);
+    expect(await sessionsOf(new D1Store(before), "ops@example.com")).toBe(1);
+
+    // The event is the one the command line writes through a store, for the same person.
+    const viaStore = new FakeD1();
+    await recordSignIn(new D1Store(viaStore), "ops@example.com", "Ops", "team", now);
+    await setPasswordAsOperator(new D1Store(viaStore), BUN_PASSWORDS, "ops@example.com", PASSWORD, now);
+    const event = async (d1: FakeD1) => {
+      const id = (await getUserByEmail(new D1Store(d1), "ops@example.com"))!.id;
+      const row = await new D1Store(d1).first<Record<string, unknown>>(
+        "SELECT action, actor_id, on_behalf_of, artifact_id, detail, organization_id, project_id, result, deny_reason, key_id, actor_kind, sponsor_id, client_name, ip, user_agent, request_id, target_principal_id FROM events WHERE action = 'password.set' AND detail LIKE ?",
+        [`%${id}%`]
+      );
+      return JSON.stringify(row).replaceAll(id, "<person>");
+    };
+    expect(await event(before)).toBe(await event(viaStore));
+    expect(await event(before)).toContain('"target_principal_id":"<person>"');
   });
 });

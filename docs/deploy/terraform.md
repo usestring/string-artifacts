@@ -18,18 +18,19 @@ each vendor, and four examples that put them together. Each works with OpenTofu 
 
 ## Before you start
 
-- **State.** It holds the database password, the bucket's keys, `SIGNING_KEY` and your client secret. Keep it
+- **State.** It holds the database password, the bucket's keys, `SIGNING_KEY` and any client secret. Keep it
   in an encrypted remote backend, such as S3 with encryption or Cloud Storage, or turn on OpenTofu's state
   encryption; add the backend block to the example's `main.tf`.
-- **Sign-in.** An OAuth client at your provider ([docs/auth](../auth/README.md)) whose redirect URI is
-  `https://<app host>/auth/callback`.
+- **Sign-in.** People sign in with an email address and a password by default
+  ([The first admin's password](#the-first-admins-password)). For a login provider instead, an OAuth client there
+  ([docs/auth](../auth/README.md)) whose redirect URI is `https://<app host>/auth/callback`.
 - **The image**, for AWS and Google Cloud: a release of `ghcr.io/usestring/string-artifacts`
   ([docker.md](docker.md#releases)) or your own build, pushed where the runtime can pull it.
 
 Each example takes the same settings: `app_host` and `content_host`, two different hosts; `settings`, every setting
-that is not secret by its variable name in [the settings table](README.md#settings), such as `AUTH_PROVIDER`; and
-the client secret in `TF_VAR_auth_client_secret`. Copy `terraform.tfvars.example` to `terraform.tfvars` and fill it
-in. The modules set the rest.
+that is not secret by its variable name in [the settings table](README.md#settings), such as `AUTH_BOOTSTRAP_ADMINS`;
+and with a login provider, its client secret in `TF_VAR_auth_client_secret`. Copy `terraform.tfvars.example` to
+`terraform.tfvars` and fill it in. The modules set the rest.
 
 ## How the outputs reach the server
 
@@ -44,7 +45,7 @@ reach the server as environment variables; on Cloudflare they are Worker secrets
 | `BLOBS_URL` | the files module | no |
 | `S3_ACCESS_KEY_ID`, `S3_SECRET_ACCESS_KEY` | the files module: an IAM user's access key on AWS, a service account's HMAC key on Google Cloud, an account API token's keys on R2 | yes |
 | `SIGNING_KEY` | 32 random bytes the runtime module makes | yes |
-| `AUTH_CLIENT_SECRET` | `auth_client_secret` | yes |
+| `AUTH_CLIENT_SECRET` | `auth_client_secret`, when set | yes |
 | `TRUST_PROXY`, `MIGRATE_ON_START` | `true`, set by the ECS and Cloud Run modules | no |
 | everything else | `settings` | no |
 
@@ -68,10 +69,11 @@ cd deploy/terraform/examples/cloudflare
 tofu init && tofu apply
 ```
 
-Then apply the migrations from the package directory with the command the `migrate` output prints, open
-`app_origin` and sign in. The database and the bucket are both `string-artifacts`, the names
-`wrangler.jsonc` binds, so Wrangler finds them. Use Wrangler only to bundle and to migrate: `wrangler deploy` or
-`bun run deploy` would replace the Worker Terraform manages.
+Then apply the migrations from the package directory with the command the `migrate` output prints, give the first
+admin a password as [Cloudflare's first admin](cloudflare.md#the-first-admin) does, open `app_origin` and sign in.
+The database and the bucket are both `string-artifacts`, the names `wrangler.jsonc` binds, so Wrangler finds them.
+Use Wrangler only to bundle, to migrate and to run that SQL: `wrangler deploy` or `bun run deploy` would replace the
+Worker Terraform manages. The bundle's WebAssembly module, which hashes passwords, goes up beside `worker.js`.
 
 To upgrade, pull, bundle again, apply, and migrate. The Worker runs the new code before the migrations, which it
 allows for.
@@ -137,6 +139,22 @@ ID as the access key ID and the SHA-256 of its value as the secret access key. N
 [kislerdm/neon](https://github.com/kislerdm/terraform-provider-neon), which its author archived in September 2026
 for an official `neondatabase/neon` that has no release yet. Once it does, change the `source` in
 `modules/records/neon` and the example, then run `tofu state replace-provider kislerdm/neon neondatabase/neon`.
+
+## The first admin's password
+
+On AWS and Google Cloud, with password sign-in, the first admin, whom `AUTH_BOOTSTRAP_ADMINS` names, gets a password
+from the command line in a clone, run against the database the example made. It needs only `STORE_URL`, which the
+`store_url` output holds, and prints the password once:
+
+```bash
+bun install
+STORE_URL="$(tofu -chdir=deploy/terraform/examples/mixed output -raw store_url)" \
+  bun src/cli.ts set-password --email you@example.com
+```
+
+Neon, in `mixed`, takes connections from anywhere, so this runs from your machine. RDS in `aws` and Cloud SQL in `gcp`
+have only private addresses, and their tasks no shell: run it from a machine in the example's VPC, such as a
+short-lived VM, or sign in through a login provider instead. After that, admins add everyone else on `/admin`.
 
 ## Lock files and versions
 

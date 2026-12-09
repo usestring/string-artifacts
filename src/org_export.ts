@@ -105,7 +105,8 @@ export const EXCLUDED_TABLES: Record<string, string> = {
   review_requests:
     "changes waiting for a person's review here, whose replay names this instance's keys and files; whoever asked asks again where the team is imported, and each folder's review setting goes with its project",
   unclaimed_pages: "pages published with no key, which belong to no team until someone claims one, and then go as the artifact it became",
-  unclaimed_reports: "this instance's moderation records of unclaimed pages, with reporters' addresses"
+  unclaimed_reports: "this instance's moderation records of unclaimed pages, with reporters' addresses",
+  passwords: "password hashes and set-password links, which are secrets; an admin gives each person password sign-in again where the team is imported"
 };
 
 /** Migration 0021 adds exports and imports; a database that has it has the migrations shipped before it, 0011 to 0017 among them. */

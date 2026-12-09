@@ -42,6 +42,7 @@ const SETTINGS = {
   KEYLESS_GLOBAL_PER_MINUTE: { section: "keyless", key: "global_per_minute" },
   MAX_CONNECTION_DAYS: { section: "oauth", key: "max_connection_days" },
   DEVICE_LOGINS_PER_MINUTE: { section: "rate_limits", key: "device_logins_per_minute" },
+  PASSWORD_ATTEMPTS_PER_MINUTE: { section: "rate_limits", key: "password_attempts_per_minute" },
   DEVICE_CODE_MINUTES: { section: "oauth", key: "device_code_minutes" },
   CACHE_DRIVER: { section: "cache", key: "driver" },
   CACHE_MEGABYTES: { section: "cache", key: "megabytes" },
