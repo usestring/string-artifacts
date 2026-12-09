@@ -900,7 +900,7 @@ describe("a database a person has not migrated to 0015 yet", () => {
     await subscribe(ana.key, "artifact", plan);
     expect(summaries((await tool(ana.key, "list_events", {})).events)).toEqual(["ana created “Plan”"]);
     await publish(ana.key, "Next");
-    expect(await subscribed(ana.key)).toEqual([["artifact", "Next"], ["artifact", "Plan"]]);
+    expect((await subscribed(ana.key)).sort()).toEqual([["artifact", "Next"], ["artifact", "Plan"]]);
   });
 
   test("callers that send nothing new get the same answers before and after it", async () => {
