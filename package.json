@@ -14,17 +14,17 @@
     "typecheck": "bunx --no-install tsrs -p tsconfig.json --noEmit"
   },
   "dependencies": {
-    "@phi-ag/argon2": "0.6.4",
-    "postgres": "4.2.0",
+    "@phi-ag/argon2": "0.6.5",
+    "postgres": "4.3.0",
     "sucrase": "3.35.1"
   },
   "devDependencies": {
     "@types/bun": "1.4.5",
     "ajv": "8.20.0",
-    "railway": "3.20.1",
+    "railway": "3.22.0",
     "tsrs": "0.18.0-ts7.1.0-dev.20260929",
     "typescript": "5.9.3",
-    "wrangler": "4.169.1"
+    "wrangler": "4.173.1"
   },
   "engines": {
     "node": ">=24"
