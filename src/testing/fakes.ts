@@ -12,7 +12,7 @@ import { join } from "node:path";
 
 import type { D1Database, D1DatabaseSession, D1PreparedStatement, D1Result, ExecutionContext, R2Bucket, R2Object, R2ObjectBody } from "../cloudflare.types";
 import type { Env } from "../config";
-import { applyMigrationFile, migrate, migrationNames, migrationsDirectory } from "../migrate";
+import { applyMigrationFile, createLedger, migrationNames, migrationsDirectory } from "../migrate";
 import type { Blobs } from "../store/blobs";
 import { D1Store } from "../store/d1";
 import { FSBlobs } from "../store/fs";
@@ -284,6 +284,9 @@ function runDatabase(): Promise<PostgresStore> {
   return (admin ??= (async () => {
     server ??= PostgresStore.open(POSTGRES_URL, { max: 1 });
     await server.run(`CREATE DATABASE ${RUN}`);
+    // WHY: a commit then returns without waiting for Postgres to flush its log to disk. Every test commits, and on a
+    // CI runner whose disk stalled for seconds those waits ran tests past their timeout. The database is thrown away.
+    await server.run(`ALTER DATABASE ${RUN} SET synchronous_commit = off`);
     return PostgresStore.open(RUN_URL, { max: 2 });
   })());
 }
@@ -326,10 +329,33 @@ export function dropEarlierSchemas(): void {
   });
 }
 
+const postgresMigrations = new Map<string, string>();
+
+/** A Postgres migration file's text, read once a run; a statement on its last line without a `;` still ends there. */
+function postgresMigration(name: string): string {
+  let text = postgresMigrations.get(name);
+  if (text === undefined) postgresMigrations.set(name, (text = `${readFileSync(join(migrationsDirectory("postgres"), name), "utf8")}\n;\n`));
+  return text;
+}
+
+/**
+ * Leaves a new schema as migrate(store, before) does, each file recorded in _migrations, but in one transaction for
+ * them all instead of one per file. migrations.test.ts and the store tests run migrate() itself, file by file.
+ */
+async function migrateAtOnce(store: PostgresStore, before?: string): Promise<void> {
+  await createLedger(store);
+  const [first, ...rest] = migrationNames("postgres").filter((name) => before === undefined || name < before);
+  if (first === undefined) return;
+  const at = new Date().toISOString();
+  const recordAndRun = (name: string) => `INSERT INTO _migrations (name, applied_at) VALUES ('${name}', '${at}');\n${postgresMigration(name)}`;
+  await store.applyMigration(first, postgresMigration(first) + rest.map(recordAndRun).join(""), at);
+}
+
 function postgresStore(before?: string): Store {
   const pending = new PendingStore(async () => {
     const opened = await postgresSchema().store;
-    await migrate(opened, before);
+    // WHY: every Postgres test makes a schema, and a transaction a migration file was most of what that cost.
+    await migrateAtOnce(opened, before);
     return opened;
   });
   migrators.set(pending, async (file) => {
