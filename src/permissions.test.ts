@@ -520,7 +520,10 @@ describe("what a listing shows", () => {
 
     for (const secret of [ana.key, ben.key, cy.key, cara.key, agent.key]) {
       const opened: string[] = [];
-      for (const id of pages) if (!(await callTool(secret, "read_artifact", { artifact_id: id })).isError) opened.push((await tool(secret, "read_artifact", { artifact_id: id })).title);
+      for (const id of pages) {
+        const read = await callTool(secret, "read_artifact", { artifact_id: id });
+        if (!read.isError) opened.push(read.structuredContent.title);
+      }
       expect({ secret, listed: titles(await tool(secret, "list_artifacts", {})) }).toEqual({ secret, listed: opened.sort() });
       // Walking the tree from the top finds exactly the folders the caller can open.
       const listed: string[] = [];
