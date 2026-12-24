@@ -3,12 +3,12 @@
 
 # The first two stages run on the builder's own platform: the dependencies are plain JavaScript, so one install
 # serves every platform, and the arm64 image builds without emulation.
-FROM --platform=$BUILDPLATFORM oven/bun:1.4.5 AS dependencies
+FROM --platform=$BUILDPLATFORM oven/bun:1.5.0 AS dependencies
 WORKDIR /app
 COPY package.json bun.lock ./
 RUN bun install --frozen-lockfile --production --ignore-scripts && mkdir /data
 
-FROM --platform=$BUILDPLATFORM oven/bun:1.4.5 AS typecheck
+FROM --platform=$BUILDPLATFORM oven/bun:1.5.0 AS typecheck
 WORKDIR /app
 COPY package.json bun.lock tsconfig.json ./
 # WHY: tsc needs none of the optional packages, which are mostly wrangler's workerd binaries, two thirds of the install.
@@ -17,7 +17,7 @@ COPY src src
 # WHY: `bun run typecheck` runs tsrs, whose binary is itself an optional package, so this stage keeps tsc.
 RUN bunx --no-install -p typescript tsc --noEmit
 
-FROM oven/bun:1.4.5-slim
+FROM oven/bun:1.5.0-slim
 WORKDIR /app
 COPY --from=dependencies /app/node_modules node_modules
 COPY --from=typecheck /app/src src
