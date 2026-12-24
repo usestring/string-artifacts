@@ -19,12 +19,12 @@
     "sucrase": "3.35.1"
   },
   "devDependencies": {
-    "@types/bun": "1.4.5",
+    "@types/bun": "1.5.0",
     "ajv": "8.20.0",
-    "railway": "3.22.0",
-    "tsrs": "0.18.0-ts7.1.0-dev.20260929",
+    "railway": "3.26.0",
+    "tsrs": "7.1.0",
     "typescript": "5.9.3",
-    "wrangler": "4.173.1"
+    "wrangler": "4.176.0"
   },
   "engines": {
     "node": ">=24"
