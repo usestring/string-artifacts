@@ -743,7 +743,11 @@ describe("fixes from review", () => {
     const made = await publish(bob.key, { title: "Inner page", project_id: mine.id });
     expect(made.pending_review.reasons).toEqual([{ kind: "publish", by: "project", project_id: folder.id }]);
     expect(await refusal(await keyOf(bob, []), "approve_review_request", { review_id: made.pending_review.id })).toStartWith("Approving a change to this artifact needs the admin role");
-    expect((await tool(alice.key, "approve_review_request", { review_id: made.pending_review.id })).review.status).toBe("approved");
+    // A key of alice's limited to the inner folder still reaches the page, so her role on the reviewed folder decides.
+    const inner = { principalID: alice.id, name: "inner", scope: "write" as const, canActAs: false, createdBy: alice.id, expiresAt: null, limits: { ...NO_LIMITS, projects: [mine.id] } };
+    const innerKey = (await mintKey(env.STORE, inner, NOW())).secret;
+    expect((await tool(innerKey, "list_review_requests", { scope: "to_review" })).requests.map((request: any) => [request.id, request.can_decide])).toEqual([[made.pending_review.id, true]]);
+    expect((await tool(innerKey, "approve_review_request", { review_id: made.pending_review.id })).review.status).toBe("approved");
     expect((await post(`/a/${made.id}/move`, bob.cookie, { project_id: open.id })).status).not.toBe(303);
     expect((await read(bob.key, made.id)).project?.id).toBe(mine.id);
   });

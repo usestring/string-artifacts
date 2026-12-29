@@ -154,6 +154,13 @@ async function subjectsOf(config: Config, rows: RequestRow[]): Promise<Subject[]
   });
 }
 
+/**
+ * Who decides a request whose key reaches what it changes. The resource it is judged on keeps only part of the folders
+ * above the page, so a key limited to a folder inside that part is not asked again whether it reaches them.
+ */
+const judging = (caller: Caller): Caller =>
+  caller.key?.restrictions.projects ? { ...caller, key: { ...caller.key, restrictions: { ...caller.key.restrictions, projects: null } } } : caller;
+
 function standingOf(caller: Caller, row: RequestRow, subject: Subject, grants: HeldGrants): Standing {
   const { resource } = subject;
   const named = row.requested_by === caller.principal.id || row.requester_sponsor === caller.principal.id;
@@ -161,7 +168,8 @@ function standingOf(caller: Caller, row: RequestRow, subject: Subject, grants: H
   if (!resource) return { ...subject, judged: null, named, sees: named, decides: false, refusal };
   if (!keyReaches(caller, resource)) return { ...subject, judged: null, named, sees: false, decides: false, refusal };
   const judged = judgedOn(JSON.parse(row.reasons) as ReviewReason[], row.requested_by, resource);
-  const reviews = allows(caller, sponsorAccessTo(caller, requesterOf(row), judged, grants), "review", judged, grants);
+  const judge = judging(caller);
+  const reviews = allows(judge, sponsorAccessTo(judge, requesterOf(row), judged, grants), "review", judged, grants);
   return { ...subject, judged, named, sees: named || reviews, decides: reviews && refusal === null, refusal };
 }
 
@@ -407,7 +415,7 @@ async function decidable(config: Config, caller: Caller, id: string, approving: 
     return { ...found, resource: { type: "org", id: row.organization_id } };
   }
   if (standing.refusal) await deny(config, caller, "review", judged, forbidden(standing.refusal), null);
-  await authorize(config, caller, "review", judged, { sponsoring: requesterOf(row), doing: `${approving ? "Approving" : "Rejecting"} a change to this ${NOUNS[judged.type]}` });
+  await authorize(config, judging(caller), "review", judged, { sponsoring: requesterOf(row), doing: `${approving ? "Approving" : "Rejecting"} a change to this ${NOUNS[judged.type]}` });
   return { ...found, resource: judged };
 }
 
