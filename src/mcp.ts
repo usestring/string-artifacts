@@ -257,6 +257,9 @@ function json(body: unknown, status = 200): Response {
   return new Response(JSON.stringify(body), { status, headers: { "content-type": "application/json" } });
 }
 
+/** The most messages one JSON-RPC batch may hold; clients that batch send a handful. */
+export const MAX_BATCH = 20;
+
 export async function handleMCP(context: ToolContext, request: Request): Promise<Response> {
   let body: unknown;
   try {
@@ -266,6 +269,8 @@ export async function handleMCP(context: ToolContext, request: Request): Promise
   }
   // WHY: 2025-03-26 clients may batch; later protocol versions never do.
   const messages = Array.isArray(body) ? body : [body];
+  // Every reply is built in memory before any is sent, so a batch's length is capped like a body's size.
+  if (messages.length > MAX_BATCH) return json(rpcError(null, INVALID_REQUEST, `A batch holds at most ${MAX_BATCH} messages`), 400);
   const replies: Reply[] = [];
   for (const message of messages) {
     if (!isRequest(message)) {
