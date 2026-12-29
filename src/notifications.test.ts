@@ -125,6 +125,7 @@ describe("settings", () => {
       expect((await callTool(inProject.secret, name, args)).content[0].text).toBe("A key limited to projects or artifacts cannot read or change notification settings, which lie outside them");
     }
     expect((await rest(inProject.secret, "GET", "/api/v1/me/notifications")).status).toBe(403);
+    expect(await env.STORE.query("SELECT action FROM events WHERE action = 'notification.settings.denied'")).toHaveLength(3);
 
     setUp({ SLACK_API: undefined, MAILER: undefined });
     const ben = await person("ben@string.example");

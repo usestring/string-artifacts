@@ -359,11 +359,12 @@ function decodeText(bytes: Uint8Array, type: string, declared?: RegExp): string 
 }
 
 /**
- * A comment, kept; @import with its address; url(); or a string, which names a file only after @import. A string left
+ * An escape, kept, so a quote escaped in a selector opens no string; a comment, kept; @import with its address; url();
+ * or a string, which names a file only after @import. A string left
  * open is taken whole and kept, and the space in url() is read once, so each part of a stylesheet is read once.
  */
 const CSS_REFERENCE =
-  /\/\*[\s\S]*?(?:\*\/|$)|(@import\s*)?(?:url\(\s*(?:(?:"((?:[^"\\\n]|\\[\s\S])*)"|'((?:[^'\\\n]|\\[\s\S])*)'|([^"'()\s]+))\s*)?\)|"((?:[^"\\\n]|\\[\s\S])*)"|'((?:[^'\\\n]|\\[\s\S])*)'|"(?:[^"\\\n]|\\[\s\S])*|'(?:[^'\\\n]|\\[\s\S])*)/gi;
+  /\\[\s\S]|\/\*[\s\S]*?(?:\*\/|$)|(@import\s*)?(?:url\(\s*(?:(?:"((?:[^"\\\n]|\\[\s\S])*)"|'((?:[^'\\\n]|\\[\s\S])*)'|([^"'()\s]+))\s*)?\)|"((?:[^"\\\n]|\\[\s\S])*)"|'((?:[^'\\\n]|\\[\s\S])*)'|"(?:[^"\\\n]|\\[\s\S])*|'(?:[^'\\\n]|\\[\s\S])*)/gi;
 
 /** A CSS string's text, its escapes read. */
 const unescapeCSS = (text: string) =>

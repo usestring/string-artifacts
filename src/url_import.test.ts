@@ -264,6 +264,18 @@ describe("import_url", () => {
     expect(await fileOf(ana.key, long.id, "index.html")).toContain(`<style>${css}</style>`);
   });
 
+  test("reads past a quote escaped in a selector, as minified Tailwind writes one", async () => {
+    const ana = await person("ana@string.example");
+    const css =
+      ".before\\:content-\\[\\'\\'\\]:before{--tw-content:\"\";content:var(--tw-content)}@media (min-width:768px){.md\\:bg-\\[url\\(\\'\\/img\\/wide\\.png\\'\\)\\]{background-image:url(/img/wide.png)}}";
+    web = {
+      "https://site.example/tw.html": { body: `<style>${css}</style>` },
+      "https://site.example/img/wide.png": { type: "image/png", body: PNG }
+    };
+    const result = await tool(ana.key, "import_url", { url: "https://site.example/tw.html" });
+    expect(await fileOf(ana.key, result.id, "index.html")).toContain('{background-image:url("assets/wide.png")}');
+  });
+
   test("brings in no more files than a version may hold, and makes no more requests than an import may", async () => {
     env = buildEnv({ NETWORK: network, MAX_FILES: "3" });
     const ana = await person("ana@string.example");

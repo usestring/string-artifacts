@@ -79,7 +79,7 @@ projects }`, where null sets no limit:
   what is in those projects or inside them, and reads only their events. Anything else is a 404, as if it
   were missing. Actions outside every
   project, such as a top-level folder, `list_agents`, `create_agent`, the member tools and
-  `list_audit_events` and the notification settings, are a 403, and so is a
+  `list_audit_events`, as well as the notification settings, are a 403, and so is a
   publish without `project_id` or a refile that would land a page in General, unless General is one
   of them. An agent's key needs none, since the agent's grants are its scope.
 - **`artifacts`**: a tighter ceiling, of 1 to 25 artifacts (an empty list is refused), for a key that acts as
