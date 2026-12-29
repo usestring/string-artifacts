@@ -118,10 +118,12 @@ Cloud Run pulls only from Artifact Registry and Docker Hub, so the module pulls 
 the scheduled jobs run inside it, and sets `MAX_MEGABYTES` to 22, since Cloud Run refuses a request over 32 MiB and
 files arrive base64-encoded.
 
-Google's load balancer adds its own address after the client's in `X-Forwarded-For`, and the server takes the last
-one, so the per-address limits on sign-ins and abuse reports count every client together.
+Google's load balancer adds its own address after the client's in `X-Forwarded-For`, so the module sets
+`TRUST_PROXY` to 2 and the server takes the second value from the end, counting each client separately for the
+per-address limits on sign-ins and abuse reports. An image built before `TRUST_PROXY` took a number refuses to
+start with 2, so this module needs an image at least as new as itself.
 
-To upgrade, set `image` to the new version and apply.
+To upgrade, set `image` to the new version and apply. Never set `image` to an older version than the module's.
 
 ## Mixed
 

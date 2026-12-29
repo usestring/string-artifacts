@@ -84,15 +84,19 @@ describe("the server", () => {
     const handler = { fetch: async (request: Request) => new Response(request.headers.get("cf-connecting-ip")) };
     const wary = await start({ handler });
     const trusting = await start({ handler, trustProxy: true });
+    const twoProxies = await start({ handler, trustProxy: 2 });
     const forged = { "cf-connecting-ip": "198.51.100.7" };
     try {
       expect(await (await fetch(`${wary.base}/`, { headers: { ...forged, "x-forwarded-for": "203.0.113.5" } })).text()).toBe("127.0.0.1");
       // The proxy appends the address it saw after whatever the client claimed.
       expect(await (await fetch(`${trusting.base}/`, { headers: { ...forged, "x-forwarded-for": "198.51.100.7, 203.0.113.5" } })).text()).toBe("203.0.113.5");
       expect(await (await fetch(`${trusting.base}/`, { headers: forged })).text()).toBe("127.0.0.1");
+      // Behind Google's load balancer the client's address comes second from the end, before the balancer's own.
+      expect(await (await fetch(`${twoProxies.base}/`, { headers: { ...forged, "x-forwarded-for": "198.51.100.7, 203.0.113.5, 192.0.2.1" } })).text()).toBe("203.0.113.5");
     } finally {
       await wary.running.stop();
       await trusting.running.stop();
+      await twoProxies.running.stop();
     }
   });
 
