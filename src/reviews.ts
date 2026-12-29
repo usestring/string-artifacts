@@ -87,11 +87,15 @@ export async function reviewReasons(config: Config, caller: Caller, chain: Pick<
 
 /**
  * What deciding a change of `resource` is judged on. When a folder asked for the review, whoever asked owning the page
- * counts for nothing, so someone who governs the folder, or another admin of the page, decides.
+ * counts for nothing, so someone who governs the folder, or another admin of the page, decides. Nor does a role on a
+ * folder inside the highest one that asked, which an editor of that folder gets by making one there.
  */
 export function judgedOn(reasons: ReviewReason[], requesterID: string, resource: Resource): Resource {
-  const folderAsked = reasons.some((reason) => reason.by === "project");
-  return folderAsked && resource.type === "artifact" && resource.owner_id === requesterID ? { ...resource, owner_id: "" } : resource;
+  if (!reasons.some((reason) => reason.by === "project") || resource.type === "org") return resource;
+  const asking = new Set(reasons.map((reason) => reason.project_id));
+  const top = resource.chain.findIndex((link) => asking.has(link.id));
+  const judged = top < 0 ? resource : { ...resource, chain: resource.chain.slice(0, top + 1) };
+  return judged.type === "artifact" && judged.owner_id === requesterID ? { ...judged, owner_id: "" } : judged;
 }
 
 /** A person deciding for themselves in the browser, who could approve it, makes a change at once; everyone else asks. */
@@ -168,7 +172,7 @@ export async function shareReview(
 export async function reviewLost(config: Config, caller: Caller, resource: Resource, from: Pick<ChainLink, "id">[], to: Pick<ChainLink, "id">[]): Promise<ReviewKind[]> {
   const [before, after] = await Promise.all([folderReviewKinds(config, from), folderReviewKinds(config, to)]);
   const lost = before.filter((kind) => !after.includes(kind));
-  const folders = lost.map((kind): ReviewReason => ({ kind, by: "project", project_id: null }));
+  const folders = (await folderReasons(config, from)).filter((reason) => lost.includes(reason.kind));
   return lost.length > 0 && !(await decidesItself(config, caller, resource, folders)) ? lost : [];
 }
 

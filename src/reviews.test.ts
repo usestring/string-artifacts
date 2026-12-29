@@ -729,9 +729,20 @@ describe("fixes from review", () => {
     const held = (await publish(agent.key, { title: "Launch page", project_id: folder.id })).pending_review;
     const seen = (await tool(bob.key, "list_review_requests", {})).requests.map((request: any) => [request.id, request.can_decide]);
     expect(seen).toEqual([[held.id, false]]);
-    expect(await refusal(bob.key, "approve_review_request", { review_id: held.id })).toStartWith("Approving a change to this artifact needs the admin role");
+    expect(await refusal(await keyOf(bob, []), "approve_review_request", { review_id: held.id })).toStartWith("Approving a change to this artifact needs the admin role");
     expect((await tool(alice.key, "list_review_requests", { scope: "to_review" })).requests.map((request: any) => request.id)).toEqual([held.id]);
     expect((await tool(alice.key, "approve_review_request", { review_id: held.id })).review.status).toBe("approved");
+
+    // Owning a folder made inside the reviewed one decides nothing the reviewed folder asks for.
+    const open = await tool(alice.key, "create_project", { name: "Open" });
+    await tool(alice.key, "share_resource", { resource_type: "project", resource_id: open.id, principal: { email: bob.email }, role: "editor" });
+    const mine = await tool(bob.key, "create_project", { name: "Mine", parent_id: folder.id });
+    const made = await publish(bob.key, { title: "Inner page", project_id: mine.id });
+    expect(made.pending_review.reasons).toEqual([{ kind: "publish", by: "project", project_id: folder.id }]);
+    expect(await refusal(await keyOf(bob, []), "approve_review_request", { review_id: made.pending_review.id })).toStartWith("Approving a change to this artifact needs the admin role");
+    expect((await tool(alice.key, "approve_review_request", { review_id: made.pending_review.id })).review.status).toBe("approved");
+    expect((await post(`/a/${made.id}/move`, bob.cookie, { project_id: open.id })).status).not.toBe(303);
+    expect((await read(bob.key, made.id)).project?.id).toBe(mine.id);
   });
 
   test("files waiting for review count against the organization's storage", async () => {
