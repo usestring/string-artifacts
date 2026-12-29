@@ -358,9 +358,12 @@ function decodeText(bytes: Uint8Array, type: string, declared?: RegExp): string 
   }
 }
 
-/** A comment, kept; @import with its address; url(); or a string, which names a file only after @import. */
+/**
+ * A comment, kept; @import with its address; url(); or a string, which names a file only after @import. A string left
+ * open is taken whole and kept, and the space in url() is read once, so each part of a stylesheet is read once.
+ */
 const CSS_REFERENCE =
-  /\/\*[\s\S]*?(?:\*\/|$)|(@import\s*)?(?:url\(\s*(?:"((?:[^"\\\n]|\\[\s\S])*)"|'((?:[^'\\\n]|\\[\s\S])*)'|([^"'()\s]*))\s*\)|"((?:[^"\\\n]|\\[\s\S])*)"|'((?:[^'\\\n]|\\[\s\S])*)')/gi;
+  /\/\*[\s\S]*?(?:\*\/|$)|(@import\s*)?(?:url\(\s*(?:(?:"((?:[^"\\\n]|\\[\s\S])*)"|'((?:[^'\\\n]|\\[\s\S])*)'|([^"'()\s]+))\s*)?\)|"((?:[^"\\\n]|\\[\s\S])*)"|'((?:[^'\\\n]|\\[\s\S])*)'|"(?:[^"\\\n]|\\[\s\S])*|'(?:[^'\\\n]|\\[\s\S])*)/gi;
 
 /** A CSS string's text, its escapes read. */
 const unescapeCSS = (text: string) =>
@@ -401,7 +404,12 @@ function parseSrcset(value: string): { url: string; descriptor: string }[] {
     let url = value.slice(at, end);
     at = end;
     let descriptor = "";
-    if (url.endsWith(",")) url = url.replace(/,+$/, "");
+    if (url.endsWith(",")) {
+      // WHY: a loop, not /,+$/, which reads a long run of commas inside the address once for each comma.
+      let cut = url.length;
+      while (cut > 0 && url[cut - 1] === ",") cut--;
+      url = url.slice(0, cut);
+    }
     else {
       let depth = 0;
       const start = at;

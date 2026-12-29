@@ -119,6 +119,12 @@ describe("settings", () => {
     const agent = await tool(ana.key, "create_agent", { name: "Helper", agent_type: "claude" });
     const minted = await mintAgentKey(env.STORE, { principalID: agent.id, name: "laptop", scope: "write", canActAs: false, createdBy: ana.id, expiresAt: null }, NOW());
     expect((await callTool(minted!.secret, "get_notification_settings", {})).content[0].text).toBe("Notifications go to people, and this key acts as an agent or a service");
+    const project = await tool(ana.key, "create_project", { name: "Launch" });
+    const inProject = await mintKey(env.STORE, { principalID: ana.id, name: "launch", scope: "write", canActAs: false, createdBy: ana.id, expiresAt: null, limits: { ...NO_LIMITS, projects: [project.id] } }, NOW());
+    for (const [name, args] of [["get_notification_settings", {}], ["update_notification_settings", { settings: { shared: "off" } }]] as const) {
+      expect((await callTool(inProject.secret, name, args)).content[0].text).toBe("A key limited to projects or artifacts cannot read or change notification settings, which lie outside them");
+    }
+    expect((await rest(inProject.secret, "GET", "/api/v1/me/notifications")).status).toBe(403);
 
     setUp({ SLACK_API: undefined, MAILER: undefined });
     const ben = await person("ben@string.example");

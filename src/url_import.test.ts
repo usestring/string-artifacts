@@ -241,7 +241,7 @@ describe("import_url", () => {
     expect(lookups.filter((host) => host === "site.example")).toEqual(["site.example"]);
   });
 
-  test("refuses a page larger than a version may hold, and a type it does not import", async () => {
+  test("refuses a page larger than a version may hold and a type it does not import, and reads the rest in linear time", async () => {
     env = buildEnv({ NETWORK: network, MAX_MEGABYTES: "1" });
     const ana = await person("ana@string.example");
     web = {
@@ -254,6 +254,14 @@ describe("import_url", () => {
     expect((await refused(ana.key, "import_url", { url: "https://site.example/said-big.html" })).status).toBe(413);
     expect((await refused(ana.key, "import_url", { url: "https://site.example/archive.zip" })).status).toBe(400);
     expect((await refused(ana.key, "import_url", { url: "https://site.example/site.css" })).status).toBe(400);
+
+    // A page within the limit is read in time that grows with its length, whatever its stylesheets and srcsets hold.
+    const css = `${'"\\'.repeat(100_000)}\nb{background:url(${" ".repeat(100_000)}`;
+    web["https://site.example/long.html"] = { body: `<style>${css}</style><img srcset="a${",".repeat(100_000)}b, c.png 2x">` };
+    const started = performance.now();
+    const long = await tool(ana.key, "import_url", { url: "https://site.example/long.html" });
+    expect(performance.now() - started).toBeLessThan(1000);
+    expect(await fileOf(ana.key, long.id, "index.html")).toContain(`<style>${css}</style>`);
   });
 
   test("brings in no more files than a version may hold, and makes no more requests than an import may", async () => {

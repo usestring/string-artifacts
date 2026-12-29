@@ -1,4 +1,4 @@
-import { permits, READ_ONLY } from "./access";
+import { keyLimited, permits, READ_ONLY } from "./access";
 import { artifactResource, artifactURL, getLiveArtifact, liveArtifact, opensNow } from "./artifacts";
 import { parseDetail } from "./audit";
 import { actsForItself, OWNER_OVERRIDE, personCaller, type Caller } from "./auth";
@@ -71,10 +71,11 @@ export function channelsOf(config: Config): Reach[] {
 
 export type NotificationSettings = { channels: Reach[]; settings: Record<NotificationKind, NotificationSetting> };
 
-/** Notifications go to people, whose settings are their own: not an agent's or a service's, nor a service's acting for them. */
+/** Notifications go to people, whose settings are their own: not an agent's or a service's, nor a service's acting for them, nor a key's kept to some projects. */
 function assertPerson(caller: Caller): void {
   if (caller.principal.kind !== "user") throw badRequest("Notifications go to people, and this key acts as an agent or a service");
   if (!actsForItself(caller)) throw forbidden("A service acting for someone cannot read or change their notification settings");
+  if (keyLimited(caller)) throw forbidden("A key limited to projects or artifacts cannot read or change notification settings, which lie outside them");
 }
 
 async function settingsOf(config: Config, principalID: string): Promise<NotificationSettings> {

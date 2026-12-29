@@ -1565,13 +1565,11 @@ export async function updateSettings(
   };
   const embed = patch.embedSites === undefined ? null : embedChange(artifact, patch.embedSites);
   if (embed?.widens && next.visibility !== "public") throw badRequest("Only a public page can be embedded: make it public first");
-  // Lowering who can see a page, or where it is embedded, is always allowed: it shows no more than it did.
-  const embedOnly = (patch.visibility ?? artifact.visibility) === artifact.visibility && patch.isTemplate === undefined && patch.commentsMode === undefined && patch.state === undefined;
-  const lowering =
-    patch.title === undefined &&
-    patch.description === undefined &&
-    !embed?.widens &&
-    (OPENNESS[next.visibility] < OPENNESS[artifact.visibility] || (embedOnly && embed !== null && !embed.widens));
+  // Lowering who can see a page, or where it is embedded, is always allowed: it shows no more than it did. A call that
+  // changes anything else as well is capped like any other change at the visibility it leaves.
+  const narrowsOnly =
+    patch.title === undefined && patch.description === undefined && patch.isTemplate === undefined && patch.commentsMode === undefined && patch.state === undefined && !embed?.widens;
+  const lowering = narrowsOnly && (OPENNESS[next.visibility] < OPENNESS[artifact.visibility] || (next.visibility === artifact.visibility && embed !== null));
   if (!lowering) await assertVisibilityCap(config, caller, next.visibility, id);
   const changed: Record<string, unknown> = Object.fromEntries(
     Object.entries(next).filter(([field, value]) => (artifact[field as keyof typeof next] ?? null) !== value)
