@@ -6,7 +6,7 @@ import { join } from "node:path";
 import type { ExecutionContext } from "./cloudflare.types";
 import { mintKey, recordSignIn } from "./identity";
 import { migrate, migrationNames } from "./migrate";
-import { asReceived, assertSignIn, BackgroundTasks, prepareStores, serve, signingKey, type ServeOptions } from "./server";
+import { asReceived, assertSignIn, BackgroundTasks, prepareStores, proxyHops, serve, signingKey, type ServeOptions } from "./server";
 import { Settings } from "./settings";
 import { openStore } from "./store/open";
 import { R2Blobs } from "./store/r2";
@@ -94,6 +94,18 @@ describe("the server", () => {
       await wary.running.stop();
       await trusting.running.stop();
     }
+  });
+
+  test("with TRUST_PROXY set to a number of proxies, takes the client's address that many values from the end", () => {
+    const client = (forwarded: string, hops?: number) =>
+      asReceived(new Request("http://10.0.0.7:8787/", { headers: { "x-forwarded-for": forwarded } }), "10.0.0.9", new Set(), hops).headers.get("cf-connecting-ip");
+    // A Google load balancer appends the client's address and then its own.
+    expect(client("198.51.100.7, 203.0.113.5, 192.0.2.1", 2)).toBe("203.0.113.5");
+    expect(client("203.0.113.5, 192.0.2.1")).toBe("192.0.2.1");
+    // Fewer values than proxies means the header did not come through them all, so the connection's address counts.
+    expect(client("192.0.2.1", 2)).toBe("10.0.0.9");
+    expect([proxyHops(undefined), proxyHops("false"), proxyHops("true"), proxyHops("2")]).toEqual([0, 0, 1, 2]);
+    expect(() => proxyHops("yes")).toThrow('TRUST_PROXY must be true, false or a number of proxies from 1 to 9; it is "yes"');
   });
 
   test("drops a cf-ray a client sends, so the audit log's request ids are the server's own", () => {

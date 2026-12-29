@@ -28,8 +28,11 @@ export type ServeOptions = {
   env: Env & { STORE: { close(): Promise<void> } & NonNullable<Env["STORE"]> };
   port: number;
   hostname?: string;
-  /** Believe the X-Forwarded-For, X-Forwarded-Proto and X-Forwarded-Host the operator's proxy sets. */
-  trustProxy?: boolean;
+  /**
+   * Believe the X-Forwarded-For, X-Forwarded-Proto and X-Forwarded-Host the operator's proxy sets; a number is how many
+   * proxies append to X-Forwarded-For, as proxyHops reads TRUST_PROXY.
+   */
+  trustProxy?: boolean | number;
   maxRequestBytes?: number;
   handler?: Handler;
   /** How often the timer runs the Worker's scheduled jobs (src/jobs.ts): every minute unless set. */
@@ -98,8 +101,8 @@ export class BackgroundTasks implements ExecutionContext {
 }
 
 /** A header's last value, which the proxy nearest the server set when proxies append to it. */
-function nearest(request: Request, name: string): string | undefined {
-  return request.headers.get(name)?.split(",").at(-1)?.trim() || undefined;
+function nearest(request: Request, name: string, hops = 1): string | undefined {
+  return request.headers.get(name)?.split(",").at(-hops)?.trim() || undefined;
 }
 
 /**
@@ -107,7 +110,7 @@ function nearest(request: Request, name: string): string | undefined {
  * the app's and the content's hosts, the proxy's X-Forwarded headers give the client, the scheme and the host;
  * the scheme must be http or https and the host one of those two, so a forged header can claim no other.
  */
-export function asReceived(request: Request, socketAddress: string | undefined, trusted: ReadonlySet<string> | null): Request {
+export function asReceived(request: Request, socketAddress: string | undefined, trusted: ReadonlySet<string> | null, hops = 1): Request {
   const url = new URL(request.url);
   const proto = trusted && nearest(request, "x-forwarded-proto");
   const host = trusted && nearest(request, "x-forwarded-host")?.toLowerCase();
@@ -117,7 +120,8 @@ export function asReceived(request: Request, socketAddress: string | undefined, 
   const received = new Request(`${scheme}//${authority}${url.pathname}${url.search}`, request);
   // WHY: on Cloudflare only Cloudflare sets these headers, and the rate limits and the audit log trust them, so a
   // client's own are replaced or dropped.
-  received.headers.set("cf-connecting-ip", (trusted && nearest(request, "x-forwarded-for")) || socketAddress || "unknown");
+  // WHY: each of `hops` proxies appends one address, the client's first, so the client's is `hops` from the end.
+  received.headers.set("cf-connecting-ip", (trusted && nearest(request, "x-forwarded-for", hops)) || socketAddress || "unknown");
   received.headers.delete("cf-ray");
   return received;
 }
@@ -173,7 +177,7 @@ export function serve(options: ServeOptions): { url: URL; stop(): Promise<void> 
       }
       const file = (request.method === "GET" || request.method === "HEAD") && files.get(decodedPath(url) ?? "");
       if (file) return new Response(Bun.file(file));
-      return handler.fetch(asReceived(request, server.requestIP(request)?.address, options.trustProxy ? hosts : null), env, tasks);
+      return handler.fetch(asReceived(request, server.requestIP(request)?.address, options.trustProxy ? hosts : null, typeof options.trustProxy === "number" ? options.trustProxy : 1), env, tasks);
     },
     error(error) {
       logError("unhandled server error", error);
@@ -210,6 +214,14 @@ function portNumber(value: string | undefined): number {
   if (value === undefined) return 8787;
   if (!/^\d+$/.test(value) || Number(value) > 65_535) throw new Error(`PORT must be a port number; it is "${value}"`);
   return Number(value);
+}
+
+/** TRUST_PROXY as how many proxies append to X-Forwarded-For: none when false, one when true, or the number given. */
+export function proxyHops(value: string | undefined): number {
+  if (value === undefined || value === "false") return 0;
+  if (value === "true") return 1;
+  if (/^[1-9]$/.test(value)) return Number(value);
+  throw new Error(`TRUST_PROXY must be true, false or a number of proxies from 1 to 9; it is "${value}"`);
 }
 
 function flag(name: string, value: string | undefined): boolean {
@@ -285,7 +297,7 @@ async function main(): Promise<void> {
   const storeURL = settings.require("STORE_URL");
   const blobsURL = settings.require("BLOBS_URL");
   const port = portNumber(settings.get("PORT"));
-  const trustProxy = flag("TRUST_PROXY", settings.get("TRUST_PROXY"));
+  const trustProxy = proxyHops(settings.get("TRUST_PROXY"));
   const migrateOnStart = flag("MIGRATE_ON_START", settings.get("MIGRATE_ON_START"));
   const driver = cacheDriver(settings.get("CACHE_DRIVER"));
   const store = openStore(storeURL);

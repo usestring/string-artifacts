@@ -135,7 +135,7 @@ Public links are what turns hosting into a phishing or malware host or a secret 
   count separately, on MCP and REST together; a delegated key's calls share its bucket whoever they
   act for. Sign-ins (each `/auth/callback`, the step that calls the login provider, and each post of a password
   or set-password form) and abuse reports count per client address, which is `CF-Connecting-IP` and is stored only as an HMAC under `SIGNING_KEY`; a self-hosted
-  server sets that header from the connection, or with `TRUST_PROXY` from the last `X-Forwarded-For` value. A
+  server sets that header from the connection, or with `TRUST_PROXY` from the last `X-Forwarded-For` value (or the one that many values from the end, when it is a number). A
   page's saved-state calls count per artifact, all its viewers together ([Saved state](state.md#saved-state)). On
   Cloudflare each limit is a Rate Limiting binding (`ratelimits` in `wrangler.jsonc`, whose
   `simple.limit` is the number); a runtime without the binding keeps a leaky bucket in the database

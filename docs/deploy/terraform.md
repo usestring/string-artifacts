@@ -46,7 +46,8 @@ reach the server as environment variables; on Cloudflare they are Worker secrets
 | `S3_ACCESS_KEY_ID`, `S3_SECRET_ACCESS_KEY` | the files module: an IAM user's access key on AWS, a service account's HMAC key on Google Cloud, an account API token's keys on R2 | yes |
 | `SIGNING_KEY` | 32 random bytes the runtime module makes | yes |
 | `AUTH_CLIENT_SECRET` | `auth_client_secret`, when set | yes |
-| `TRUST_PROXY`, `MIGRATE_ON_START` | `true`, set by the ECS and Cloud Run modules | no |
+| `TRUST_PROXY` | `true` from the ECS module; `2` from the Cloud Run module, since Google's load balancer appends its own address after the client's | no |
+| `MIGRATE_ON_START` | `true`, set by the ECS and Cloud Run modules | no |
 | everything else | `settings` | no |
 
 The URLs take the forms [Where records live](README.md#where-records-live) and
