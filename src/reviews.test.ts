@@ -748,7 +748,13 @@ describe("fixes from review", () => {
     const innerKey = (await mintKey(env.STORE, inner, NOW())).secret;
     expect((await tool(innerKey, "list_review_requests", { scope: "to_review" })).requests.map((request: any) => [request.id, request.can_decide])).toEqual([[made.pending_review.id, true]]);
     expect((await tool(innerKey, "approve_review_request", { review_id: made.pending_review.id })).review.status).toBe("approved");
-    expect((await post(`/a/${made.id}/move`, bob.cookie, { project_id: open.id })).status).not.toBe(303);
+    expect((await post(`/a/${made.id}/move`, bob.cookie, { project_id: open.id })).status).toBe(403);
+    expect((await read(bob.key, made.id)).project?.id).toBe(mine.id);
+    // Review stays only under a folder that asked for it before the move, not under another that asks for the same kind.
+    const second = await tool(bob.key, "create_project", { name: "Second" });
+    expect((await tool(bob.key, "update_project", { project_id: second.id, review: ["publish"] })).review).toEqual(["publish"]);
+    expect((await post(`/a/${made.id}/move`, bob.cookie, { project_id: second.id })).status).toBe(403);
+    expect(await refusal(bob.key, "update_project", { project_id: mine.id, parent_id: second.id })).toStartWith(`A folder above "Mine" asks a person to review publish changes`);
     expect((await read(bob.key, made.id)).project?.id).toBe(mine.id);
   });
 

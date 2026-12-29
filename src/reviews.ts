@@ -167,13 +167,17 @@ export async function shareReview(
 
 /**
  * The kinds of folder review `resource` would lose going from the folders `from` to `to`, unless the caller may take
- * it out of them: only someone in the browser who could approve its changes. Empty when it may go.
+ * it out of them: only someone in the browser who could approve its changes. Empty when it may go. A kind stays only
+ * while a folder of `from` that asks for it is also in `to`: another folder asking for the same kind may be one the
+ * caller made and governs.
  */
 export async function reviewLost(config: Config, caller: Caller, resource: Resource, from: Pick<ChainLink, "id">[], to: Pick<ChainLink, "id">[]): Promise<ReviewKind[]> {
-  const [before, after] = await Promise.all([folderReviewKinds(config, from), folderReviewKinds(config, to)]);
-  const lost = before.filter((kind) => !after.includes(kind));
+  if (from.length === 0 || !(await reviewsEnabled(config))) return [];
+  const staying = new Set(to.map((link) => link.id));
+  const asked = await folderReasons(config, from);
+  const lost = REVIEW_KINDS.filter((kind) => asked.some((reason) => reason.kind === kind) && !asked.some((reason) => reason.kind === kind && staying.has(reason.project_id ?? "")));
   if (lost.length === 0) return [];
-  const folders = (await folderReasons(config, from)).filter((reason) => lost.includes(reason.kind));
+  const folders = asked.filter((reason) => lost.includes(reason.kind));
   return (await decidesItself(config, caller, resource, folders)) ? [] : lost;
 }
 
