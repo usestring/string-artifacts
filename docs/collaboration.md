@@ -311,7 +311,10 @@ One principal has at most 50 waiting, and the files they hold count against the 
 share permission (the admin role) on what it changes, and never with the key that asked: in the browser, or with
 another key of theirs. The person who made an agent counts what the agent made as their own, as the agent's cap
 does, so they decide its requests for its pages; but where a folder asked, whoever asked owning the page counts
-for nothing, so someone who governs the folder, or another admin of the page, decides. A key capped below the
+for nothing, so someone who governs the folder, or another admin of the page, decides. Nor does a role on a
+folder inside the highest folder that asked, which an editor of that folder gets by making one there: only a role
+on the page, or on a folder at or above that one, decides, and the same goes for moving a page or a folder out
+of a folder's review. A key capped below the
 visibility approves nothing that would make a page that visible. An approval covers one version at one
 visibility: a request asked of a page whose version or visibility has changed since, or that was deleted, can only
 be rejected. A request about a folder deleted since can only be rejected, by whoever asked or the person whose

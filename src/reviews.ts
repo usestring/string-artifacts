@@ -172,8 +172,9 @@ export async function shareReview(
 export async function reviewLost(config: Config, caller: Caller, resource: Resource, from: Pick<ChainLink, "id">[], to: Pick<ChainLink, "id">[]): Promise<ReviewKind[]> {
   const [before, after] = await Promise.all([folderReviewKinds(config, from), folderReviewKinds(config, to)]);
   const lost = before.filter((kind) => !after.includes(kind));
+  if (lost.length === 0) return [];
   const folders = (await folderReasons(config, from)).filter((reason) => lost.includes(reason.kind));
-  return lost.length > 0 && !(await decidesItself(config, caller, resource, folders)) ? lost : [];
+  return (await decidesItself(config, caller, resource, folders)) ? [] : lost;
 }
 
 export const REVIEW_CHANGES = ["publish", "visibility", "share"] as const;

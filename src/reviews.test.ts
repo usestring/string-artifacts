@@ -588,6 +588,9 @@ describe("a database a person has not migrated to 0023 yet", () => {
     expect(await html("/agents", ana.cookie)).not.toContain("A person approves first");
     expect(await html(`/?project=${reports.id}`, ana.cookie)).not.toContain("<summary class=\"button\">Review</summary>");
     expect(await html("/?tab=reviews", ana.cookie)).toContain("Reviews are not enabled yet.");
+    const drafts = await tool(ana.key, "create_project", { name: "Drafts" });
+    await tool(ana.key, "move_artifact", { artifact_id: page.id, project_id: drafts.id });
+    await tool(ana.key, "move_artifact", { artifact_id: page.id, project_id: reports.id });
 
     await applyMigrationTo(env.STORE, "0023_review_requests.sql");
     expect((await tool(ana.key, "update_project", { project_id: reports.id, review: ["public"] })).review).toEqual(["public"]);
