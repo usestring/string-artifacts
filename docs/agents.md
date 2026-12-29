@@ -148,8 +148,9 @@ OAuth access token ([OAuth connections](#oauth-connections)). Protocol versions 
 `initialize`. A 2026-07-28 request names its version in `_meta` instead and needs no `initialize`:
 `server/discover` lists the versions, every result carries `resultType`, `tools/list` and the resource methods carry
 `ttlMs` and `cacheScope`, and a request whose `MCP-Protocol-Version`, `Mcp-Method` or `Mcp-Name` header disagrees with
-its body is a 400 (`-32020`), as is a version it does not serve (`-32022`). The one resource is the
-[MCP Apps](#mcp-apps) viewer.
+its body is a 400 (`-32020`), as is a version it does not serve (`-32022`). A JSON-RPC batch, which 2025-03-26
+clients may send, holds at most 20 messages: a longer one is a 400 (`-32600`) and none of its messages run, so split it. The one
+resource is the [MCP Apps](#mcp-apps) viewer.
 
 | Client | Setup |
 | --- | --- |
