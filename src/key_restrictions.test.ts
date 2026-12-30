@@ -332,6 +332,10 @@ describe("a visibility cap", () => {
     const key = await keyFor(ana.id, "write", { max_visibility: "private" });
     expect(await refusal(key, "publish_artifact", { title: "Team", html: "x", visibility: "org" })).toBe(capped("private", "org"));
     expect((await tool(key, "publish_artifact", { title: "Mine", html: "x" })).visibility).toBe("private");
+    // Lowering a page alone needs no cap; lowering it while changing anything else is a change at the new visibility.
+    const open = await tool(ana.key, "publish_artifact", { title: "Open", html: "x", visibility: "public" });
+    expect(await refusal(key, "update_artifact_settings", { artifact_id: open.id, visibility: "org", comments_mode: "off" })).toBe(capped("private", "org"));
+    expect((await tool(key, "update_artifact_settings", { artifact_id: open.id, visibility: "org" })).visibility).toBe("org");
 
     const helpdesk = await createService(env.STORE, "helpdesk", NOW());
     const delegated = await keyFor(helpdesk.id, "write", { tools: ["publish_artifact", "read_artifact"], max_visibility: "org" }, true);

@@ -194,7 +194,9 @@ API keys (`sk_art_…`) are bearer secrets sent in `Authorization`, never as a c
 parameter. Only a SHA-256 digest is stored, and a key is shown once (`src/identity.ts`). A key is
 `read` or `write`, may expire, and may carry restrictions that only narrow it: the tools it may call,
 read-only, the most visible a page it publishes may be, and for a key that acts as its maker the
-projects it may reach (`src/restrictions.ts`). Restrictions that cannot be read, or that name a field
+projects it may reach (`src/restrictions.ts`). A key limited to projects or artifacts reaches nothing outside
+them, its person's notification settings included, which it can neither read nor change on MCP or REST (a
+403). Restrictions that cannot be read, or that name a field
 the code does not know, make the key unusable rather than less restricted. A key, or a folder, can also ask
 a person to approve a change before it reaches more people (`src/reviews.ts`): the change waits as a request
 until a person with the admin role on it, acting for themselves and never with the key that asked, approves

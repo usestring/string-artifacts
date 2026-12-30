@@ -1,4 +1,4 @@
-import { permits, READ_ONLY } from "./access";
+import { keyLimited, permits, READ_ONLY, refuse } from "./access";
 import { artifactResource, artifactURL, getLiveArtifact, liveArtifact, opensNow } from "./artifacts";
 import { parseDetail } from "./audit";
 import { actsForItself, OWNER_OVERRIDE, personCaller, type Caller } from "./auth";
@@ -71,10 +71,13 @@ export function channelsOf(config: Config): Reach[] {
 
 export type NotificationSettings = { channels: Reach[]; settings: Record<NotificationKind, NotificationSetting> };
 
-/** Notifications go to people, whose settings are their own: not an agent's or a service's, nor a service's acting for them. */
-function assertPerson(caller: Caller): void {
+/** Notifications go to people, whose settings are their own: not an agent's or a service's, nor a service's acting for them, nor a key's kept to some projects. */
+async function assertPerson(config: Config, caller: Caller): Promise<void> {
   if (caller.principal.kind !== "user") throw badRequest("Notifications go to people, and this key acts as an agent or a service");
   if (!actsForItself(caller)) throw forbidden("A service acting for someone cannot read or change their notification settings");
+  if (keyLimited(caller)) {
+    await refuse(config, caller, "notification.settings", forbidden("A key limited to projects or artifacts cannot read or change notification settings, which lie outside them"));
+  }
 }
 
 async function settingsOf(config: Config, principalID: string): Promise<NotificationSettings> {
@@ -88,7 +91,7 @@ async function settingsOf(config: Config, principalID: string): Promise<Notifica
 
 export async function getNotificationSettings(config: Config, caller: Caller): Promise<NotificationSettings> {
   await assertNotificationsEnabled(config);
-  assertPerson(caller);
+  await assertPerson(config, caller);
   return settingsOf(config, caller.principal.id);
 }
 
@@ -106,7 +109,7 @@ export function parseNotificationSettings(value: unknown): SettingsPatch {
 /** Sets how the caller hears about each kind it names; default goes back to Slack, else email. Each change is an event. */
 export async function updateNotificationSettings(config: Config, caller: Caller, patch: SettingsPatch): Promise<NotificationSettings> {
   await assertNotificationsEnabled(config);
-  assertPerson(caller);
+  await assertPerson(config, caller);
   if (caller.scope === "read") throw forbidden(READ_ONLY);
   const entries = Object.entries(patch) as [NotificationKind, NotificationSetting][];
   for (const [, setting] of entries) {
