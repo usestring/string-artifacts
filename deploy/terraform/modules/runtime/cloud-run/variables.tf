@@ -16,7 +16,7 @@ variable "name" {
 
 variable "image" {
   type        = string
-  description = "The image to run, such as ghcr.io/usestring/string-artifacts:<version>. One outside Artifact Registry and Docker Hub is pulled through a remote repository this module creates."
+  description = "The image to run, such as ghcr.io/usestring/string-artifacts:<version>, no older than this module: one built before TRUST_PROXY took a number of proxies refuses to start with the 2 this module sets. One outside Artifact Registry and Docker Hub is pulled through a remote repository this module creates."
 
   validation {
     condition     = can(regex("^[a-z0-9.-]+\\.[a-z]+(:[0-9]+)?/", var.image))

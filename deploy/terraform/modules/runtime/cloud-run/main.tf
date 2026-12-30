@@ -27,6 +27,8 @@ locals {
     # WHY: Cloud Run refuses an HTTP/1 request over 32 MiB, and files arrive base64-encoded, a third larger.
     { MAX_MEGABYTES = "22" },
     module.settings.server_environment,
+    # WHY: Google's load balancer appends the client's address and then its own to X-Forwarded-For.
+    { TRUST_PROXY = "2" },
   )
 
   # WHY: Cloud Run pulls only from Artifact Registry and Docker Hub, so an image anywhere else comes through a

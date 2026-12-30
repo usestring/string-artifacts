@@ -35,7 +35,7 @@ run "service" {
       } == {
       APP_ORIGIN       = "https://artifacts.example.com"
       CONTENT_ORIGIN   = "https://artifacts-content.example.com"
-      TRUST_PROXY      = "true"
+      TRUST_PROXY      = "2"
       MIGRATE_ON_START = "true"
       MAX_MEGABYTES    = "22"
       BLOBS_URL        = "s3://example-artifacts?endpoint=https://storage.googleapis.com&region=auto"

@@ -46,7 +46,8 @@ reach the server as environment variables; on Cloudflare they are Worker secrets
 | `S3_ACCESS_KEY_ID`, `S3_SECRET_ACCESS_KEY` | the files module: an IAM user's access key on AWS, a service account's HMAC key on Google Cloud, an account API token's keys on R2 | yes |
 | `SIGNING_KEY` | 32 random bytes the runtime module makes | yes |
 | `AUTH_CLIENT_SECRET` | `auth_client_secret`, when set | yes |
-| `TRUST_PROXY`, `MIGRATE_ON_START` | `true`, set by the ECS and Cloud Run modules | no |
+| `TRUST_PROXY` | `true` from the ECS module; `2` from the Cloud Run module, since Google's load balancer appends its own address after the client's | no |
+| `MIGRATE_ON_START` | `true`, set by the ECS and Cloud Run modules | no |
 | everything else | `settings` | no |
 
 The URLs take the forms [Where records live](README.md#where-records-live) and
@@ -117,10 +118,12 @@ Cloud Run pulls only from Artifact Registry and Docker Hub, so the module pulls 
 the scheduled jobs run inside it, and sets `MAX_MEGABYTES` to 22, since Cloud Run refuses a request over 32 MiB and
 files arrive base64-encoded.
 
-Google's load balancer adds its own address after the client's in `X-Forwarded-For`, and the server takes the last
-one, so the per-address limits on sign-ins and abuse reports count every client together.
+Google's load balancer adds its own address after the client's in `X-Forwarded-For`, so the module sets
+`TRUST_PROXY` to 2 and the server takes the second value from the end, counting each client separately for the
+per-address limits on sign-ins and abuse reports. An image built before `TRUST_PROXY` took a number refuses to
+start with 2, so this module needs an image at least as new as itself.
 
-To upgrade, set `image` to the new version and apply.
+To upgrade, set `image` to the new version and apply. Never set `image` to an older version than the module's.
 
 ## Mixed
 
