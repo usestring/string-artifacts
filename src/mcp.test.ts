@@ -1,6 +1,7 @@
 import { beforeEach, describe, expect, test } from "bun:test";
 
 import { mintKey, recordSignIn } from "./identity";
+import { MAX_BATCH } from "./mcp";
 import { APP, buildEnv, FakeContext } from "./testing/fakes";
 import worker from "./worker";
 
@@ -122,4 +123,22 @@ test("JSON-RPC replies echo numeric and string IDs without changing their type o
   expect(await modernResponse.text()).toContain('"id":9007199254740993,"error":{"code":-32020');
   const batch = await send('[{"jsonrpc":"2.0","id":9007199254740993,"method":"ping"},{"jsonrpc":"2.0","id":9007199254740992,"method":"missing"},{"jsonrpc":"2.0","method":"notifications/initialized"}]');
   expect(await batch.text()).toBe('[{"jsonrpc":"2.0","id":9007199254740993,"result":{}},{"jsonrpc":"2.0","id":9007199254740992,"error":{"code":-32601,"message":"Method not found: missing"}}]');
+});
+
+test("a JSON-RPC batch holds at most MAX_BATCH messages", async () => {
+  const send = (count: number) =>
+    worker.fetch(
+      new Request(`${APP}/mcp`, {
+        method: "POST",
+        headers: { "content-type": "application/json", authorization: `Bearer ${key}` },
+        body: JSON.stringify(Array.from({ length: count }, (_, id) => ({ jsonrpc: "2.0", id, method: "ping" })))
+      }),
+      env,
+      ctx
+    );
+  const full = await send(MAX_BATCH);
+  expect([full.status, ((await full.json()) as unknown[]).length]).toEqual([200, MAX_BATCH]);
+  const over = await send(MAX_BATCH + 1);
+  expect(over.status).toBe(400);
+  expect(await over.json()).toEqual({ jsonrpc: "2.0", id: null, error: { code: -32600, message: `A batch holds at most ${MAX_BATCH} messages` } });
 });
