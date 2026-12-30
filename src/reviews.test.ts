@@ -588,6 +588,9 @@ describe("a database a person has not migrated to 0023 yet", () => {
     expect(await html("/agents", ana.cookie)).not.toContain("A person approves first");
     expect(await html(`/?project=${reports.id}`, ana.cookie)).not.toContain("<summary class=\"button\">Review</summary>");
     expect(await html("/?tab=reviews", ana.cookie)).toContain("Reviews are not enabled yet.");
+    const drafts = await tool(ana.key, "create_project", { name: "Drafts" });
+    await tool(ana.key, "move_artifact", { artifact_id: page.id, project_id: drafts.id });
+    await tool(ana.key, "move_artifact", { artifact_id: page.id, project_id: reports.id });
 
     await applyMigrationTo(env.STORE, "0023_review_requests.sql");
     expect((await tool(ana.key, "update_project", { project_id: reports.id, review: ["public"] })).review).toEqual(["public"]);
@@ -729,9 +732,30 @@ describe("fixes from review", () => {
     const held = (await publish(agent.key, { title: "Launch page", project_id: folder.id })).pending_review;
     const seen = (await tool(bob.key, "list_review_requests", {})).requests.map((request: any) => [request.id, request.can_decide]);
     expect(seen).toEqual([[held.id, false]]);
-    expect(await refusal(bob.key, "approve_review_request", { review_id: held.id })).toStartWith("Approving a change to this artifact needs the admin role");
+    expect(await refusal(await keyOf(bob, []), "approve_review_request", { review_id: held.id })).toStartWith("Approving a change to this artifact needs the admin role");
     expect((await tool(alice.key, "list_review_requests", { scope: "to_review" })).requests.map((request: any) => request.id)).toEqual([held.id]);
     expect((await tool(alice.key, "approve_review_request", { review_id: held.id })).review.status).toBe("approved");
+
+    // Owning a folder made inside the reviewed one decides nothing the reviewed folder asks for.
+    const open = await tool(alice.key, "create_project", { name: "Open" });
+    await tool(alice.key, "share_resource", { resource_type: "project", resource_id: open.id, principal: { email: bob.email }, role: "editor" });
+    const mine = await tool(bob.key, "create_project", { name: "Mine", parent_id: folder.id });
+    const made = await publish(bob.key, { title: "Inner page", project_id: mine.id });
+    expect(made.pending_review.reasons).toEqual([{ kind: "publish", by: "project", project_id: folder.id }]);
+    expect(await refusal(await keyOf(bob, []), "approve_review_request", { review_id: made.pending_review.id })).toStartWith("Approving a change to this artifact needs the admin role");
+    // A key of alice's limited to the inner folder still reaches the page, so her role on the reviewed folder decides.
+    const inner = { principalID: alice.id, name: "inner", scope: "write" as const, canActAs: false, createdBy: alice.id, expiresAt: null, limits: { ...NO_LIMITS, projects: [mine.id] } };
+    const innerKey = (await mintKey(env.STORE, inner, NOW())).secret;
+    expect((await tool(innerKey, "list_review_requests", { scope: "to_review" })).requests.map((request: any) => [request.id, request.can_decide])).toEqual([[made.pending_review.id, true]]);
+    expect((await tool(innerKey, "approve_review_request", { review_id: made.pending_review.id })).review.status).toBe("approved");
+    expect((await post(`/a/${made.id}/move`, bob.cookie, { project_id: open.id })).status).toBe(403);
+    expect((await read(bob.key, made.id)).project?.id).toBe(mine.id);
+    // Review stays only under a folder that asked for it before the move, not under another that asks for the same kind.
+    const second = await tool(bob.key, "create_project", { name: "Second" });
+    expect((await tool(bob.key, "update_project", { project_id: second.id, review: ["publish"] })).review).toEqual(["publish"]);
+    expect((await post(`/a/${made.id}/move`, bob.cookie, { project_id: second.id })).status).toBe(403);
+    expect(await refusal(bob.key, "update_project", { project_id: mine.id, parent_id: second.id })).toStartWith(`A folder above "Mine" asks a person to review publish changes`);
+    expect((await read(bob.key, made.id)).project?.id).toBe(mine.id);
   });
 
   test("files waiting for review count against the organization's storage", async () => {

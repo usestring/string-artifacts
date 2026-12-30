@@ -200,7 +200,9 @@ them, its person's notification settings included, which it can neither read nor
 the code does not know, make the key unusable rather than less restricted. A key, or a folder, can also ask
 a person to approve a change before it reaches more people (`src/reviews.ts`): the change waits as a request
 until a person with the admin role on it, acting for themselves and never with the key that asked, approves
-it, so the server records which publishes a person decided.
+it, so the server records which publishes a person decided. Where a folder asked, that role counts only on the
+page itself or on a folder at or above the highest one that asked: a role on a folder inside it, which an
+editor of that folder gets by making one there, approves nothing it asks for and moves nothing out of its review.
 
 A key belongs to a principal: a person, a service account, or an agent. An agent principal is one
 agent instance a person made and sponsors. It holds only the roles it was granted, never more than
