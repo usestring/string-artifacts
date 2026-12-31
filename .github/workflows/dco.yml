@@ -16,6 +16,11 @@ concurrency:
 
 jobs:
   sign-off:
+    # WHY: release-please writes the release pull request's commits itself and adds no sign-off. Only someone who can
+    # push here can use this branch name in this repository, so a fork's pull request is always checked.
+    if: >-
+      !(startsWith(github.head_ref, 'release-please--') &&
+        github.event.pull_request.head.repo.full_name == github.repository)
     runs-on: ubuntu-24.04
     timeout-minutes: 5
     steps:
