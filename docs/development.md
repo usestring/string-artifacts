@@ -110,6 +110,9 @@ tag. A `v*` tag pushed by hand releases through the image job alone. The release
 `openapi.yaml`'s version, which `src/openapi.test.ts` holds to `package.json`'s, and the Helm chart's `appVersion`,
 the release the chart runs by default.
 
+The workflow opens that pull request as a GitHub App, so the usual checks run on it. The app's client ID is the
+`RELEASE_APP_CLIENT_ID` Actions variable, and the app trusts `release.yml` on `main` through OIDC, so no key is stored.
+
 GHCR makes a new package private, so after the first release, make `string-artifacts` public in its settings on
 GitHub: the quickstart, the Render Blueprint and the Railway template pull it without signing in. The Railway button
 also needs the template published ([Publishing the template](deploy/railway.md#publishing-the-template)). The SDKs
